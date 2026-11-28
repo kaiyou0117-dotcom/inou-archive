@@ -221,12 +221,10 @@ html[data-theme="dark"] .orig-url { color: #aaa; }
 .muted.small { font-size: 1.2rem; margin: 4px 0 8px; }
 @media (max-width: 600px) { .cond-row .cond-no { width: auto; } }
 
-/* しおり・おまけ機能 */
+/* ブックマーク・おまけ機能 */
 button.bm { background: none; border: 0; cursor: pointer; font-size: 1.6rem; line-height: 1; padding: 0 6px 0 0; color: #999; }
 button.bm.on { color: #e6a700; }
 button.bm:hover { color: #e6a700; }
-.panel-box.continue { background: #eef6ff; border-color: #9cc4f0; }
-:root[data-theme="dark"] .panel-box.continue { background: #1d2c3d; border-color: #3d6590; }
 .extras-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin: 12px 0; }
 a.extra-card { display: block; border: 1px solid var(--line); border-radius: 6px; padding: 12px; background: var(--panel); color: var(--text); text-decoration: none; }
 a.extra-card b { display: block; font-size: 1.6rem; margin-bottom: 4px; }
@@ -236,3 +234,11 @@ h2.sub-title { font-size: 1.6rem; margin: 18px 0 6px; }
 .chip { display: inline-block; background: #eee; border-radius: 10px; padding: 1px 9px; margin: 2px 3px; font-size: 1.3rem; }
 :root[data-theme="dark"] .chip { background: #333; }
 .filebtn { cursor: pointer; display: inline-block; }
+h1.title button.bm { font-size: 2.2rem; vertical-align: middle; }
+.bm-thread { padding: 3px 0; }
+
+.memo-pop { position: absolute; z-index: 50; display: flex; gap: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px; box-shadow: 0 2px 10px rgba(0,0,0,.25); }
+.memo-pop input { width: 220px; max-width: 60vw; }
+input.bm-memo { width: min(360px, 100%); margin-left: 10px; font-size: 1.3rem; }
+.bm-memo-row { padding: 2px 8px 4px; }
+.bm-memo-row input.bm-memo { margin-left: 0; }
