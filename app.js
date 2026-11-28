@@ -224,6 +224,71 @@
       '<span class="heart' + (p.likes ? '' : ' zero') + '">♡ ' + (p.likes || 0) + '</span></div>';
   }
 
+
+  /* ---------- しおり・続きから読む(このブラウザ内に保存) ---------- */
+  var BM_KEY = 'isou_bookmarks', LAST_KEY = 'isou_lastread';
+  function lsGet(k, def) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch (e) { return def; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+  function bmList() { var l = lsGet(BM_KEY, []); return Array.isArray(l) ? l : []; }
+  function bmIndex(tid, no) { var l = bmList(); for (var i = 0; i < l.length; i++) if (l[i].t === tid && l[i].no === no) return i; return -1; }
+  function bmBtn(tid, no) {
+    var on = bmIndex(tid, no) >= 0;
+    return '<button type="button" class="bm' + (on ? ' on' : '') + '" data-t="' + tid + '" data-no="' + no + '" title="しおりを付ける/外す">' + (on ? '★' : '☆') + '</button>';
+  }
+  function refreshBmButtons() {
+    Array.prototype.forEach.call(document.querySelectorAll('button.bm'), function (b) {
+      var on = bmIndex(b.getAttribute('data-t'), parseInt(b.getAttribute('data-no'), 10)) >= 0;
+      b.classList.toggle('on', on); b.textContent = on ? '★' : '☆';
+    });
+  }
+  function toggleBookmark(tid, no) {
+    var l = bmList(), i = bmIndex(tid, no);
+    if (i >= 0) { l.splice(i, 1); lsSet(BM_KEY, l); refreshBmButtons(); return Promise.resolve(); }
+    return getThread(tid).then(function (data) {
+      var p = data.posts.find(function (x) { return x.no === no; });
+      var t = byId.get(tid);
+      if (!p || !t) return;
+      var l2 = bmList();
+      l2.unshift({ t: tid, no: no, num: t.number, title: t.title, name: p.name, posted: p.posted, text: (p.text || '').slice(0, 160), at: Date.now() });
+      lsSet(BM_KEY, l2); refreshBmButtons();
+    }).catch(function () {});
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('button.bm');
+    if (!b) return;
+    e.preventDefault();
+    toggleBookmark(b.getAttribute('data-t'), parseInt(b.getAttribute('data-no'), 10));
+  });
+  function saveLast(tid, no) {
+    var t = byId.get(tid); if (!t) return;
+    lsSet(LAST_KEY, { t: tid, no: no, num: t.number, title: t.title, at: Date.now() });
+  }
+  function lastRead() {
+    var l = lsGet(LAST_KEY, null);
+    return l && byId.has(l.t) ? l : null;
+  }
+  function continueHTML() {
+    var l = lastRead();
+    if (!l) return '';
+    return '<div class="panel-box continue">前回の続き: <a href="#/t/' + l.t + '/' + l.no + '">' + esc(l.title) + ' ≫' + l.no + ' から読む</a></div>';
+  }
+  var scrollTimer = null;
+  function trackReading() {
+    if (!view) return;
+    var top = 56, cur = null;
+    view.lis.forEach(function (li, no) {
+      if (cur !== null || !li.offsetParent) return;
+      var r = li.getBoundingClientRect();
+      if (r.bottom > top + 10) cur = no;
+    });
+    if (cur !== null) saveLast(view.id, cur);
+  }
+  window.addEventListener('scroll', function () {
+    if (!view) return;
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(trackReading, 400);
+  }, { passive: true });
+
   /* ---------- ルーティング ---------- */
   var currentRoute = null;
   function navigate(route) {
@@ -259,6 +324,9 @@
     var m;
     if ((m = /^\/t\/(\d+)(?:\/(\d+))?$/.exec(path))) renderThread(m[1], m[2] ? parseInt(m[2], 10) : null);
     else if (path === '/s') renderSearch(params);
+    else if (path === '/extras') renderExtras();
+    else if (path === '/extras/bookmarks') renderBookmarks();
+    else if (path === '/extras/miss') renderMiss();
     else renderHome();
     if (!(m && m[2])) window.scrollTo(0, 0);
   }
@@ -279,7 +347,7 @@
     document.title = '異能スレ アーカイブ';
     var th = manifest.threads;
     var totalImgs = th.reduce(function (a, t) { return a + t.images; }, 0);
-    var h = '<h1 class="title">ここだけ異能のある世界 アーカイブ</h1>';
+    var h = '<h1 class="title">ここだけ異能のある世界 アーカイブ</h1>' + continueHTML();
     h += '<div class="panel-box stats">' +
       '<span>保存済みスレ <b>' + fmtNum(th.length) + '</b></span>' +
       '<span>画像 <b>' + fmtNum(totalImgs) + '</b></span></div>';
@@ -363,7 +431,7 @@
         '<span id="tcount"></span>' +
         '</div>';
       h += '<ul class="reslist" id="reslist">' + data.posts.map(function (p) {
-        return '<li class="res" id="res' + p.no + '" data-no="' + p.no + '">' + headerHTML(p) + bodyHTML(p, id, null) + '</li>';
+        return '<li class="res" id="res' + p.no + '" data-no="' + p.no + '">' + headerHTML(p, bmBtn(id, p.no)) + bodyHTML(p, id, null) + '</li>';
       }).join('') + '</ul>';
       h += '<div class="thread-tools" style="margin-top:14px">' +
         (prev ? '<a href="#/t/' + prev.id + '">← 前スレ(' + prev.number + ')</a>' : '') +
@@ -385,6 +453,7 @@
         });
         $('#tcount').textContent = q ? shown + ' / ' + data.posts.length + ' 件' : '';
       };
+      saveLast(id, resNo || 1);
       if (resNo) setTimeout(function () { scrollToRes(resNo); }, 30);
     }).catch(function (e) {
       app.innerHTML = crumbs(t.title, id) + '<p class="warn">読み込みに失敗しました: ' + esc(e.message) + '</p>';
@@ -398,6 +467,108 @@
     li.scrollIntoView({ block: 'start' });
     li.classList.add('hl');
     setTimeout(function () { li.classList.remove('hl'); }, 2500);
+  }
+
+
+  /* ---------- おまけ機能 ---------- */
+  function extrasCrumbs(label) {
+    return '<div class="crumbs"><span class="b"><a href="#/">TOP</a></span><span class="sep">»</span>' +
+      '<span class="b">' + (label ? '<a href="#/extras">おまけ機能</a>' : 'おまけ機能') + '</span>' +
+      (label ? '<span class="sep">»</span><span class="b">' + esc(label) + '</span>' : '') + '</div>';
+  }
+  function renderExtras() {
+    document.title = 'おまけ機能 | 異能スレ アーカイブ';
+    var miss = missInfo();
+    var missN = miss.missing.length + miss.dups.length;
+    app.innerHTML = extrasCrumbs() + '<h1 class="title">おまけ機能</h1>' + continueHTML() +
+      '<div class="extras-grid">' +
+      '<a class="extra-card" href="#/extras/bookmarks"><b>★ しおり一覧</b><span>しおりを付けたレスの一覧です(現在 ' + bmList().length + ' 件)。</span></a>' +
+      '<a class="extra-card" href="#/extras/miss"><b>ミススレ立て</b><span>欠番・重複スレの一覧です(現在 ' + missN + ' 件)。</span></a>' +
+      '</div><p class="muted">便利機能は、今後ここに追加していきます。</p>';
+  }
+
+  function renderBookmarks() {
+    document.title = 'しおり一覧 | 異能スレ アーカイブ';
+    var l = bmList();
+    var h = extrasCrumbs('しおり一覧') + '<h1 class="title">しおり一覧</h1>' +
+      '<p class="muted">レスの横の ☆ を押すと、ここに保存されます。しおりは、このブラウザの中にだけ保存されます(端末やブラウザを変えると引き継がれません)。</p>';
+    if (!l.length) { app.innerHTML = h + '<p>まだしおりがありません。</p>'; return; }
+    h += '<div class="controls"><span class="muted">' + l.length + ' 件</span>' +
+      '<button class="btn sub" id="bm-clear" type="button">すべて外す</button>' +
+      '<button class="btn sub" id="bm-export" type="button">書き出し</button>' +
+      '<label class="btn sub filebtn">読み込み<input type="file" id="bm-import" accept=".json,application/json" hidden></label></div>';
+    h += l.map(function (b) {
+      return '<div class="hit">' +
+        '<div class="where"><a href="#/t/' + b.t + '/' + b.no + '">' + esc(b.title) + ' &gt;&gt;' + b.no + '</a></div>' +
+        '<div class="resheader">' + bmBtn(b.t, b.no) + '<span class="resname">' + esc(b.name) + '</span><span class="resposted">' + esc(b.posted) + '</span></div>' +
+        '<div class="resbody"><p>' + esc(b.text).replace(/\n/g, '<br>') + (b.text.length >= 160 ? '…' : '') + '</p></div></div>';
+    }).join('');
+    app.innerHTML = h;
+    $('#bm-clear').onclick = function () { if (confirm('しおりをすべて外します。よろしいですか?')) { lsSet(BM_KEY, []); renderBookmarks(); } };
+    $('#bm-export').onclick = function () {
+      var blob = new Blob([JSON.stringify(bmList(), null, 1)], { type: 'application/json' });
+      var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'isou-bookmarks.json';
+      document.body.appendChild(a); a.click(); a.remove();
+    };
+    $('#bm-import').onchange = function (e) {
+      var f = e.target.files[0]; if (!f) return;
+      var rd = new FileReader();
+      rd.onload = function () {
+        try {
+          var inc = JSON.parse(rd.result), cur = bmList(), n = 0;
+          if (!Array.isArray(inc)) throw new Error('形式が違います');
+          inc.forEach(function (b) { if (b && b.t && b.no && bmIndex(b.t, b.no) < 0) { cur.push(b); n++; } });
+          cur.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+          lsSet(BM_KEY, cur); renderBookmarks(); alert(n + ' 件を追加しました');
+        } catch (err) { alert('読み込めませんでした: ' + err.message); }
+      };
+      rd.readAsText(f);
+    };
+  }
+
+  // 欠番・重複・レス数の不一致を調べる
+  function missInfo() {
+    var th = manifest.threads, nums = {}, i, min = Infinity, max = -Infinity;
+    th.forEach(function (t) { (nums[t.number] = nums[t.number] || []).push(t); if (t.number < min) min = t.number; if (t.number > max) max = t.number; });
+    var missing = [], dups = [];
+    for (i = min; i <= max; i++) if (!nums[i]) missing.push(i);
+    Object.keys(nums).forEach(function (k) { if (nums[k].length > 1) dups.push({ number: parseInt(k, 10), threads: nums[k] }); });
+    dups.sort(function (a, b) { return a.number - b.number; });
+    var short = th.filter(function (t) { return t.expectedCount !== null && t.expectedCount !== undefined && t.expectedCount !== t.count; })
+      .sort(function (a, b) { return a.number - b.number; });
+    return { missing: missing, dups: dups, short: short, min: min, max: max };
+  }
+  function rangesOf(a) {
+    var out = [], s0 = null, p0 = null;
+    a.forEach(function (n) {
+      if (s0 === null) { s0 = p0 = n; }
+      else if (n === p0 + 1) { p0 = n; }
+      else { out.push([s0, p0]); s0 = p0 = n; }
+    });
+    if (s0 !== null) out.push([s0, p0]);
+    return out.map(function (r) { return r[0] === r[1] ? String(r[0]) : r[0] + '〜' + r[1]; });
+  }
+  function renderMiss() {
+    document.title = 'ミススレ立て | 異能スレ アーカイブ';
+    var m = missInfo();
+    var h = extrasCrumbs('ミススレ立て') + '<h1 class="title">ミススレ立て</h1>' +
+      '<p class="muted">保存済みのスレ(' + m.min + '〜' + m.max + ')の中で、番号が抜けているものや重なっているものの一覧です。スレ立てのミスによるものが多いですが、まだ魚拓を取れていないスレも「欠番」に出ることがあります。</p>';
+    h += '<h2 class="sub-title">欠番(' + m.missing.length + ' 件)</h2>';
+    h += m.missing.length
+      ? '<div class="panel-box">' + rangesOf(m.missing).map(function (r) { return '<span class="chip">' + r + '</span>'; }).join('') + '</div>'
+      : '<p class="muted">欠番はありません。</p>';
+    h += '<h2 class="sub-title">同じ番号のスレが複数あるもの(' + m.dups.length + ' 件)</h2>';
+    h += m.dups.length ? m.dups.map(function (d) {
+      return '<div class="panel-box"><b>' + d.number + '番</b>: ' + d.threads.map(function (t) {
+        return '<a href="#/t/' + t.id + '">' + esc(t.title) + '(' + t.count + 'レス・' + esc((t.first || '').slice(0, 17)) + ')</a>';
+      }).join(' / ') + '</div>';
+    }).join('') : '<p class="muted">重複はありません。</p>';
+    h += '<h2 class="sub-title">参考: レス数がページ表記と合わないスレ(' + m.short.length + ' 件)</h2>';
+    h += m.short.length ? '<div class="panel-box">' + m.short.map(function (t) {
+      return '<a href="#/t/' + t.id + '">' + t.number + '</a>(表記' + t.expectedCount + ' / 保存' + t.count + ')';
+    }).join(' ・ ') + '<div class="muted small">あにまんの仕様で、同時に投稿されたレスが消えることがあります。</div></div>'
+      : '<p class="muted">不一致はありません。</p>';
+    app.innerHTML = h;
   }
 
   /* ---------- >>N のポップアップ ---------- */
@@ -591,7 +762,7 @@
       box.innerHTML = shown.map(function (r) {
         return '<div class="hit">' +
           '<div class="where"><a href="#/t/' + r.t.id + '/' + r.p.no + '">' + esc(r.t.title) + ' &gt;&gt;' + r.p.no + '</a></div>' +
-          '<div class="resheader"><span class="resname">' + highlight(r.p.name, nameTerms) + '</span>' +
+          '<div class="resheader">' + bmBtn(r.t.id, r.p.no) + '<span class="resname">' + highlight(r.p.name, nameTerms) + '</span>' +
           '<span class="resposted">' + esc(r.p.posted) + '</span>' +
           '<span class="heart' + (r.p.likes ? '' : ' zero') + '">♡ ' + (r.p.likes || 0) + '</span></div>' +
           bodyHTML(r.p, r.t.id, textTerms) + '</div>';

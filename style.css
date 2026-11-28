@@ -220,3 +220,19 @@ html[data-theme="dark"] .orig-url { color: #aaa; }
 .cond-row .c-ex { flex: none; font-size: 1.3rem; white-space: nowrap; }
 .muted.small { font-size: 1.2rem; margin: 4px 0 8px; }
 @media (max-width: 600px) { .cond-row .cond-no { width: auto; } }
+
+/* しおり・おまけ機能 */
+button.bm { background: none; border: 0; cursor: pointer; font-size: 1.6rem; line-height: 1; padding: 0 6px 0 0; color: #999; }
+button.bm.on { color: #e6a700; }
+button.bm:hover { color: #e6a700; }
+.panel-box.continue { background: #eef6ff; border-color: #9cc4f0; }
+:root[data-theme="dark"] .panel-box.continue { background: #1d2c3d; border-color: #3d6590; }
+.extras-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin: 12px 0; }
+a.extra-card { display: block; border: 1px solid var(--line); border-radius: 6px; padding: 12px; background: var(--panel); color: var(--text); text-decoration: none; }
+a.extra-card b { display: block; font-size: 1.6rem; margin-bottom: 4px; }
+a.extra-card span { font-size: 1.25rem; color: #777; }
+a.extra-card:hover { border-color: #4a86d8; }
+h2.sub-title { font-size: 1.6rem; margin: 18px 0 6px; }
+.chip { display: inline-block; background: #eee; border-radius: 10px; padding: 1px 9px; margin: 2px 3px; font-size: 1.3rem; }
+:root[data-theme="dark"] .chip { background: #333; }
+.filebtn { cursor: pointer; display: inline-block; }
