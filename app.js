@@ -232,6 +232,33 @@
     return '<a class="' + cls + '" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + innerHTML + '</a>';
   }
   // 「タイトル｜あにまん掲示板説明文…bbs.animanch.com」のようなリンクカードの文字を、見やすい形にする
+  // 記事のタイトルと説明文がくっついた文字から、タイトルの長さを推測する(telegra.ph など)
+  var CARD_KEYS = ['使用コテ', 'キャラクター名', 'キャラ名', '氏名', '名前', '概要', '性別', '年齢', '種族'];
+  function cardTitleLen(t, href) {
+    // 1) telegra.ph のURLに含まれる題名と、文頭を照らし合わせる(記号の違いは無視)
+    var m = /^https?:\/\/(?:telegra\.ph|graph\.org|te\.legra\.ph)\/([^?#]+)/i.exec(href || '');
+    if (m) {
+      var slug = '';
+      try { slug = decodeURIComponent(m[1]); } catch (e) { slug = m[1]; }
+      slug = slug.replace(/(-\d{2}-\d{2})(-\d+)?$/, '');
+      var want = slug.replace(/[^\p{L}\p{N}]/gu, '');
+      if (want.length >= 2) {
+        var got = '';
+        for (var i = 0; i < t.length && i < 80; i++) {
+          if (/[\p{L}\p{N}]/u.test(t.charAt(i))) got += t.charAt(i);
+          if (got.length === want.length) return got === want ? i + 1 : 0;
+          if (got !== want.slice(0, got.length)) break;
+        }
+      }
+    }
+    // 2) 「名前」「概要」など、説明文の書き出しによくある言葉の手前までをタイトルとみなす
+    var best = -1;
+    CARD_KEYS.forEach(function (key) {
+      var i = t.indexOf(key);
+      if (i >= 1 && i <= 40 && (best < 0 || i < best)) best = i;
+    });
+    return best > 0 ? best : 0;
+  }
   function cardHTML(link, curTid) {
     var t = String(link.raw || link.text || ''), href = link.href;
     var domain = '';
@@ -242,6 +269,7 @@
     var k = t.indexOf('｜あにまん掲示板');
     var nl = t.indexOf('\n');
     if (k >= 0) { title = t.slice(0, k + '｜あにまん掲示板'.length); desc = t.slice(k + '｜あにまん掲示板'.length); }
+    else if ((k = cardTitleLen(t, href)) > 0) { title = t.slice(0, k); desc = t.slice(k); }
     else if (nl > 0 && nl <= 40) { title = t.slice(0, nl); desc = t.slice(nl + 1); }
     else if (t.length <= 40) { title = t; }
     else { desc = t; }
