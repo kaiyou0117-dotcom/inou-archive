@@ -55,8 +55,7 @@
     out.sort(function (a, b) { return a === MAIN_CAT ? -1 : b === MAIN_CAT ? 1 : a.localeCompare(b, 'ja'); });
     return out;
   }
-  function catRank(c) { return c === MAIN_CAT ? 0 : 1; }
-  function numText(t) { return t.number === null || t.number === undefined ? '—' : t.number; }
+    function numText(t) { return t.number === null || t.number === undefined ? '—' : t.number; }
   function catOptions(sel, allLabel) {
     return '<option value="all"' + (sel === 'all' ? ' selected' : '') + '>' + allLabel + '</option>' + catList().map(function (c) {
       return '<option value="' + esc(c) + '"' + (sel === c ? ' selected' : '') + '>' + esc(catLabel(c)) + 'のみ</option>';
@@ -415,12 +414,8 @@
     var k = listState.key, d = listState.dir;
     rows = rows.slice().sort(function (a, b) {
       if (k === 'cat') return d * catLabel(catOf(a)).localeCompare(catLabel(catOf(b)), 'ja') || ((b.number || 0) - (a.number || 0));
-      if (k === 'number' && listState.cat === 'all') {   // 全部表示のときは、表スレ → 裏設定など の順にまとめる
-        var ra = catRank(catOf(a)) - catRank(catOf(b));
-        if (ra) return ra;
-        var ca = catOf(a).localeCompare(catOf(b), 'ja');
-        if (ca) return ca;
-      }
+      // 「スレ番号」で並べ替えるときは、そのスレの開始時刻の順にする(表スレ・裏設定などが混ざっても時系列になる)
+      if (k === 'number') return d * ((a.firstTs || 0) - (b.firstTs || 0)) || d * ((a.number || 0) - (b.number || 0));
       var x = a[k], y = b[k];
       if (typeof x === 'string') return d * x.localeCompare(y, 'ja');
       return d * ((x || 0) - (y || 0)) || ((b.number || 0) - (a.number || 0));
@@ -820,8 +815,9 @@
         if (k === 'new') return b.ts - a.ts || b.t.number - a.t.number || b.p.no - a.p.no;
         if (k === 'old') return a.ts - b.ts || a.t.number - b.t.number || a.p.no - b.p.no;
         if (k === 'likes') return (b.p.likes || 0) - (a.p.likes || 0) || b.ts - a.ts;
-        if (k === 'threadold') return a.t.number - b.t.number || a.p.no - b.p.no;
-        return b.t.number - a.t.number || a.p.no - b.p.no;
+        // 「スレ番号」順 = そのスレの開始時刻順
+        if (k === 'threadold') return (a.t.firstTs || 0) - (b.t.firstTs || 0) || a.p.no - b.p.no;
+        return (b.t.firstTs || 0) - (a.t.firstTs || 0) || a.p.no - b.p.no;
       });
     }
     function draw() {
