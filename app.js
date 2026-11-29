@@ -233,18 +233,37 @@
   }
   // 「タイトル｜あにまん掲示板説明文…bbs.animanch.com」のようなリンクカードの文字を、見やすい形にする
   function cardHTML(link, curTid) {
-    var t = String(link.text || ''), href = link.href;
+    var t = String(link.raw || link.text || ''), href = link.href;
     var domain = '';
     var dm = /(bbs\.animanch\.com|w\.atwiki\.jp|[a-z0-9.-]+\.[a-z]{2,})\s*$/i.exec(t);
     if (dm && t.length > dm[0].length) { domain = dm[1]; t = t.slice(0, dm.index); }
-    var title = t, desc = '';
+    t = t.replace(/\s+$/, '');
+    var title = '', desc = '';
     var k = t.indexOf('｜あにまん掲示板');
+    var nl = t.indexOf('\n');
     if (k >= 0) { title = t.slice(0, k + '｜あにまん掲示板'.length); desc = t.slice(k + '｜あにまん掲示板'.length); }
-    else if (t.length > 60) { title = t.slice(0, 40); desc = t.slice(40); }
-    var inner = '<span class="lc-title">' + esc(title) + '</span>' +
+    else if (nl > 0 && nl <= 40) { title = t.slice(0, nl); desc = t.slice(nl + 1); }
+    else if (t.length <= 40) { title = t; }
+    else { desc = t; }
+    desc = desc.replace(/\s*\n\s*/g, ' ').trim();
+    var inner = (title ? '<span class="lc-title">' + esc(title) + '</span>' : '') +
       (desc ? '<span class="lc-desc">' + esc(desc) + '</span>' : '') +
       '<span class="lc-url">' + esc(domain || href) + (archiveRoute(href) ? ' (アーカイブ内で開く)' : '') + '</span>';
     return anchorFor(href, inner, 'linkcard', curTid);
+  }
+  // 空白・改行の違いを無視して、text の中から needle を探し、最初に見つかった1か所を marker に置き換える
+  function replaceLoose(text, needle, marker) {
+    var cn = needle.replace(/\s+/g, '');
+    if (cn.length < 4) return null;
+    var ct = '', map = [];
+    for (var i = 0; i < text.length; i++) {
+      if (/\s/.test(text.charAt(i))) continue;
+      ct += text.charAt(i); map.push(i);
+    }
+    var idx = ct.indexOf(cn);
+    if (idx < 0) return null;
+    var start = map[idx], end = map[idx + cn.length - 1] + 1;
+    return { text: text.slice(0, start) + marker + text.slice(end), raw: text.slice(start, end) };
   }
   function inline(raw, tid, terms, links) {
     var re = /(https?:\/\/[^\s<>"\u0001]+)|(>>(\d+))|\u0001(\d+)\u0001/g, out = '', last = 0, m;
@@ -266,9 +285,11 @@
     var cls = p.deleted ? 'disabled' : (p.cls || 'nomal');
     // リンクカードの文字を目印に置き換えてから、行ごとに整形する
     var text = String(p.text || '');
-    var links = p.links || [];
+    var links = (p.links || []).map(function (l) { return { text: l.text, href: l.href, raw: null }; });
     links.forEach(function (lk, i) {
-      if (lk.text && lk.text.length > 3 && text.indexOf(lk.text) >= 0) text = text.split(lk.text).join('\u0001' + i + '\u0001');
+      if (!lk.text || lk.text.length <= 3) return;
+      var r = replaceLoose(text, lk.text, '\u0001' + i + '\u0001');
+      if (r) { text = r.text; lk.raw = r.raw; }
     });
     var lines = text.split('\n');
     var html = lines.map(function (ln) {
