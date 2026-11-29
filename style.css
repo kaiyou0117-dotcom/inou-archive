@@ -242,3 +242,10 @@ h1.title button.bm { font-size: 2.2rem; vertical-align: middle; }
 input.bm-memo { width: min(360px, 100%); margin-left: 10px; font-size: 1.3rem; }
 .bm-memo-row { padding: 2px 8px 4px; }
 .bm-memo-row input.bm-memo { margin-left: 0; }
+
+.catbadge { display: inline-block; font-size: 1.1rem; padding: 0 7px; border-radius: 9px; background: #dce9fb; color: #234; white-space: nowrap; }
+.catbadge.sub { background: #e5dcf7; color: #3b2a5e; }
+:root[data-theme="dark"] .catbadge { background: #243a58; color: #cfe0f7; }
+:root[data-theme="dark"] .catbadge.sub { background: #3a2d58; color: #ddd0f5; }
+h1.title .catbadge { font-size: 1.3rem; vertical-align: middle; }
+h2.sec-title { font-size: 1.9rem; margin: 24px 0 2px; padding-bottom: 3px; border-bottom: 2px solid var(--line); }

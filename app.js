@@ -44,7 +44,24 @@
   /* ---------- データ ---------- */
   var manifest = null;
   var byId = new Map();
-  var byNumber = new Map();
+  var byNumber = new Map();   // キーは「種類:番号」
+  var MAIN_CAT = '本編';
+  function catOf(t) { return t.cat || MAIN_CAT; }
+  function catLabel(c) { return c === MAIN_CAT ? '表スレ' : c; }
+  function numKey(t) { return catOf(t) + ':' + t.number; }
+  function catList() {
+    var seen = {}, out = [];
+    manifest.threads.forEach(function (t) { var c = catOf(t); if (!seen[c]) { seen[c] = 1; out.push(c); } });
+    out.sort(function (a, b) { return a === MAIN_CAT ? -1 : b === MAIN_CAT ? 1 : a.localeCompare(b, 'ja'); });
+    return out;
+  }
+  function catRank(c) { return c === MAIN_CAT ? 0 : 1; }
+  function numText(t) { return t.number === null || t.number === undefined ? '—' : t.number; }
+  function catOptions(sel, allLabel) {
+    return '<option value="all"' + (sel === 'all' ? ' selected' : '') + '>' + allLabel + '</option>' + catList().map(function (c) {
+      return '<option value="' + esc(c) + '"' + (sel === c ? ' selected' : '') + '>' + esc(catLabel(c)) + 'のみ</option>';
+    }).join('');
+  }
   var memCache = new Map();   // id -> データ
   var normCache = new Map();  // id -> 検索用に正規化した文字列
 
@@ -348,9 +365,10 @@
   }
 
   /* ---------- ホーム(スレ一覧) ---------- */
-  var listState = { key: 'number', dir: -1, filter: '' };
+  var listState = { key: 'number', dir: -1, filter: '', cat: 'all' };
   var COLS = [
     { key: 'number', label: 'スレ番号', num: true },
+    { key: 'cat', label: '種類' },
     { key: 'title', label: 'タイトル' },
     { key: 'count', label: 'レス', num: true },
     { key: 'images', label: '画像', num: true, sm: true },
@@ -366,9 +384,13 @@
     var h = '<h1 class="title">ここだけ異能のある世界 アーカイブ</h1>';
     h += '<div class="panel-box stats">' +
       '<span>保存済みスレ <b>' + fmtNum(th.length) + '</b></span>' +
+      catList().map(function (c) {
+        return '<span>' + esc(catLabel(c)) + ' <b>' + fmtNum(th.filter(function (t) { return catOf(t) === c; }).length) + '</b></span>';
+      }).join('') +
       '<span>画像 <b>' + fmtNum(totalImgs) + '</b></span></div>';
 
     h += '<div class="controls">' +
+      '<label>表示 <select id="ls-cat">' + catOptions(listState.cat, 'すべて(表スレ・裏設定など)') + '</select></label>' +
       '<label>並び替え <select id="ls-key">' + Object.keys(SORT_LABELS).map(function (k) {
         return '<option value="' + k + '"' + (listState.key === k ? ' selected' : '') + '>' + SORT_LABELS[k] + '</option>';
       }).join('') + '</select></label>' +
@@ -378,6 +400,7 @@
     h += '<table class="threads"><thead><tr id="ls-head"></tr></thead><tbody id="ls-body"></tbody></table>';
     app.innerHTML = h;
 
+    $('#ls-cat').onchange = function (e) { listState.cat = e.target.value; drawList(); };
     $('#ls-key').onchange = function (e) { listState.key = e.target.value; drawList(); };
     $('#ls-dir').onchange = function (e) { listState.dir = parseInt(e.target.value, 10); drawList(); };
     $('#ls-filter').oninput = function (e) { listState.filter = e.target.value; drawList(); };
@@ -385,12 +408,22 @@
   }
   function drawList() {
     var f = norm(listState.filter).trim();
-    var rows = manifest.threads.filter(function (t) { return !f || norm(t.title + ' ' + t.number).indexOf(f) >= 0; });
+    var rows = manifest.threads.filter(function (t) {
+      if (listState.cat !== 'all' && catOf(t) !== listState.cat) return false;
+      return !f || norm(t.title + ' ' + (t.number === null ? '' : t.number) + ' ' + catLabel(catOf(t))).indexOf(f) >= 0;
+    });
     var k = listState.key, d = listState.dir;
     rows = rows.slice().sort(function (a, b) {
+      if (k === 'cat') return d * catLabel(catOf(a)).localeCompare(catLabel(catOf(b)), 'ja') || ((b.number || 0) - (a.number || 0));
+      if (k === 'number' && listState.cat === 'all') {   // 全部表示のときは、表スレ → 裏設定など の順にまとめる
+        var ra = catRank(catOf(a)) - catRank(catOf(b));
+        if (ra) return ra;
+        var ca = catOf(a).localeCompare(catOf(b), 'ja');
+        if (ca) return ca;
+      }
       var x = a[k], y = b[k];
       if (typeof x === 'string') return d * x.localeCompare(y, 'ja');
-      return d * ((x || 0) - (y || 0)) || (b.number - a.number);
+      return d * ((x || 0) - (y || 0)) || ((b.number || 0) - (a.number || 0));
     });
     $('#ls-head').innerHTML = COLS.map(function (c) {
       var cls = (c.num ? 'num ' : '') + (c.sm ? 'hide-sm ' : '') + (c.key === k ? 'sorted' + (d > 0 ? ' asc' : '') : '');
@@ -408,7 +441,8 @@
       };
     });
     $('#ls-body').innerHTML = rows.map(function (t) {
-      return '<tr><td class="num">' + t.number + '</td>' +
+      return '<tr><td class="num">' + numText(t) + '</td>' +
+        '<td><span class="catbadge' + (catOf(t) === MAIN_CAT ? '' : ' sub') + '">' + esc(catLabel(catOf(t))) + '</span></td>' +
         '<td>' + bmBtn(t.id, 0) + '<a class="t-title" href="#/t/' + t.id + '">' + esc(t.title) + '</a></td>' +
         '<td class="num">' + t.count + '</td>' +
         '<td class="num hide-sm">' + t.images + '</td>' +
@@ -435,13 +469,17 @@
     app.innerHTML = crumbs(t.title, id) + '<p class="muted">読み込み中…</p>';
     getThread(id).then(function (data) {
       if (currentRoute && currentRoute.indexOf('/t/' + id) !== 0) return;
-      var prev = byNumber.get(t.number - 1), next = byNumber.get(t.number + 1);
-      var h = crumbs(t.title, id) + '<h1 class="title">' + bmBtn(id, 0) + esc(t.title) + '</h1>';
+      var prev = null, next = null, cc = catOf(t);
+      if (t.number !== null && t.number !== undefined) { prev = byNumber.get(cc + ':' + (t.number - 1)) || null; next = byNumber.get(cc + ':' + (t.number + 1)) || null; }
+      if (!prev && t.prevId && byId.has(t.prevId)) prev = byId.get(t.prevId);
+      if (!next) next = manifest.threads.filter(function (x) { return x.prevId === t.id; })[0] || null;
+      var lbl = function (x) { return x.number === null || x.number === undefined ? '番号なし' : x.number; };
+      var h = crumbs(t.title, id) + '<h1 class="title">' + bmBtn(id, 0) + esc(t.title) + (cc === MAIN_CAT ? '' : ' <span class="catbadge sub">' + esc(catLabel(cc)) + '</span>') + '</h1>';
       var origUrl = ORIGIN_BOARD + id + '/';
       h += '<div class="orig-url">元のスレ(あにまん掲示板): <a href="' + esc(origUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(origUrl) + '</a></div>';
       h += '<div class="thread-tools">' +
-        (prev ? '<a href="#/t/' + prev.id + '">← 前スレ(' + prev.number + ')</a>' : '<span>← 前スレなし</span>') +
-        (next ? '<a href="#/t/' + next.id + '">次スレ(' + next.number + ') →</a>' : '<span>次スレなし →</span>') +
+        (prev ? '<a href="#/t/' + prev.id + '">← 前スレ(' + lbl(prev) + ')</a>' : '<span>← 前スレなし</span>') +
+        (next ? '<a href="#/t/' + next.id + '">次スレ(' + lbl(next) + ') →</a>' : '<span>次スレなし →</span>') +
         '<label>レス番号へ <input type="number" id="jump" min="1" max="' + data.posts.length + '"></label>' +
         '<label>このスレ内で絞り込み <input type="text" id="tfilter" placeholder="本文・名前"></label>' +
         '<span id="tcount"></span>' +
@@ -450,8 +488,8 @@
         return '<li class="res" id="res' + p.no + '" data-no="' + p.no + '">' + headerHTML(p, bmBtn(id, p.no)) + bodyHTML(p, id, null) + '</li>';
       }).join('') + '</ul>';
       h += '<div class="thread-tools" style="margin-top:14px">' +
-        (prev ? '<a href="#/t/' + prev.id + '">← 前スレ(' + prev.number + ')</a>' : '') +
-        (next ? '<a href="#/t/' + next.id + '">次スレ(' + next.number + ') →</a>' : '') +
+        (prev ? '<a href="#/t/' + prev.id + '">← 前スレ(' + lbl(prev) + ')</a>' : '') +
+        (next ? '<a href="#/t/' + next.id + '">次スレ(' + lbl(next) + ') →</a>' : '') +
         '<span>魚拓取得: ' + esc((data.savedAt || '').slice(0, 10)) + '</span></div>';
       app.innerHTML = h;
       var lis = new Map();
@@ -493,8 +531,7 @@
   }
   function renderExtras() {
     document.title = 'おまけ機能 | 異能スレ アーカイブ';
-    var miss = missInfo();
-    var missN = miss.missing.length + miss.dups.length;
+    var missN = missAll().reduce(function (a, m) { return a + m.missing.length + m.dups.length; }, 0);
     app.innerHTML = extrasCrumbs() + '<h1 class="title">おまけ機能</h1>' +
       '<div class="extras-grid">' +
       '<a class="extra-card" href="#/extras/bookmarks"><b>★ ブックマーク</b><span>ブックマークしたスレとレスの一覧です(現在 ' + bmList().length + ' 件)。</span></a>' +
@@ -549,18 +586,20 @@
     };
   }
 
-  // 欠番・重複・レス数の不一致を調べる
-  function missInfo() {
-    var th = manifest.threads, nums = {}, i, min = Infinity, max = -Infinity;
+  // 欠番・重複・レス数の不一致を調べる(種類ごとに)
+  function missInfo(cat) {
+    var th = manifest.threads.filter(function (t) { return catOf(t) === cat && t.number !== null && t.number !== undefined; });
+    var nums = {}, i, min = Infinity, max = -Infinity;
     th.forEach(function (t) { (nums[t.number] = nums[t.number] || []).push(t); if (t.number < min) min = t.number; if (t.number > max) max = t.number; });
     var missing = [], dups = [];
-    for (i = min; i <= max; i++) if (!nums[i]) missing.push(i);
+    if (th.length) for (i = min; i <= max; i++) if (!nums[i]) missing.push(i);
     Object.keys(nums).forEach(function (k) { if (nums[k].length > 1) dups.push({ number: parseInt(k, 10), threads: nums[k] }); });
     dups.sort(function (a, b) { return a.number - b.number; });
     var short = th.filter(function (t) { return t.expectedCount !== null && t.expectedCount !== undefined && t.expectedCount !== t.count; })
       .sort(function (a, b) { return a.number - b.number; });
-    return { missing: missing, dups: dups, short: short, min: min, max: max };
+    return { cat: cat, missing: missing, dups: dups, short: short, min: min, max: max, n: th.length };
   }
+  function missAll() { return catList().map(missInfo).filter(function (m) { return m.n > 0; }); }
   function rangesOf(a) {
     var out = [], s0 = null, p0 = null;
     a.forEach(function (n) {
@@ -573,22 +612,27 @@
   }
   function renderMiss() {
     document.title = 'ミススレ立て | 異能スレ アーカイブ';
-    var m = missInfo();
     var h = extrasCrumbs('ミススレ立て') + '<h1 class="title">ミススレ立て</h1>' +
       '<p class="muted">保存済みのスレの中で、番号が抜けているものや重なっているものの一覧です。スレ立てのミスによるものが多いですが、まだ魚拓を取れていないスレも「欠番」に出ることがあります。(別名：中の人の見落としミス探し表)</p>';
-    h += '<h2 class="sub-title">欠番(' + m.missing.length + ' 件)</h2>';
-    h += m.missing.length
-      ? '<div class="panel-box">' + rangesOf(m.missing).map(function (r) { return '<span class="chip">' + r + '</span>'; }).join('') + '</div>'
-      : '<p class="muted">欠番はありません。</p>';
-    h += '<h2 class="sub-title">同じ番号のスレが複数あるもの(' + m.dups.length + ' 件)</h2>';
-    h += m.dups.length ? m.dups.map(function (d) {
-      return '<div class="panel-box"><b>' + d.number + '番</b>: ' + d.threads.map(function (t) {
-        return '<a href="#/t/' + t.id + '">' + esc(t.title) + '(' + t.count + 'レス・' + esc((t.first || '').slice(0, 17)) + ')</a>';
-      }).join(' / ') + '</div>';
-    }).join('') : '<p class="muted">重複はありません。</p>';
-    h += '<h2 class="sub-title">参考: レス数がページ表記と合わないスレ(' + m.short.length + ' 件)</h2>';
-    h += m.short.length ? '<div class="panel-box">' + m.short.map(function (t) {
-      return '<a href="#/t/' + t.id + '">' + t.number + '</a>(表記' + t.expectedCount + ' / 保存' + t.count + ')';
+    var all = missAll();
+    all.forEach(function (m) {
+      h += '<h2 class="sec-title">' + esc(catLabel(m.cat)) + '</h2>';
+      h += '<h2 class="sub-title">欠番(' + m.missing.length + ' 件)</h2>';
+      h += m.missing.length
+        ? '<div class="panel-box">' + rangesOf(m.missing).map(function (r) { return '<span class="chip">' + r + '</span>'; }).join('') + '</div>'
+        : '<p class="muted">欠番はありません。</p>';
+      h += '<h2 class="sub-title">同じ番号のスレが複数あるもの(' + m.dups.length + ' 件)</h2>';
+      h += m.dups.length ? m.dups.map(function (d) {
+        return '<div class="panel-box"><b>' + d.number + '番</b>: ' + d.threads.map(function (t) {
+          return '<a href="#/t/' + t.id + '">' + esc(t.title) + '(' + t.count + 'レス・' + esc((t.first || '').slice(0, 17)) + ')</a>';
+        }).join(' / ') + '</div>';
+      }).join('') : '<p class="muted">重複はありません。</p>';
+    });
+    var short = [];
+    all.forEach(function (m) { short = short.concat(m.short); });
+    h += '<h2 class="sec-title">参考</h2><h2 class="sub-title">レス数がページ表記と合わないスレ(' + short.length + ' 件)</h2>';
+    h += short.length ? '<div class="panel-box">' + short.map(function (t) {
+      return '<a href="#/t/' + t.id + '">' + (catOf(t) === MAIN_CAT ? '' : esc(catLabel(catOf(t))) + ' ') + t.number + '</a>(表記' + t.expectedCount + ' / 保存' + t.count + ')';
     }).join(' ・ ') + '<div class="muted small">あにまんの仕様で、同時に投稿されたレスが消えることがあります。</div></div>'
       : '<p class="muted">不一致はありません。</p>';
     app.innerHTML = h;
@@ -688,7 +732,8 @@
       rows: rows,
       from: params.get('from') || '',
       to: params.get('to') || '',
-      sort: params.get('sort') || 'new'
+      sort: params.get('sort') || 'new',
+      cat: params.get('cat') || 'all'
     };
     var first = rows.filter(function (r) { return r.q.trim(); })[0];
     document.title = (first ? '「' + first.q + '」の検索結果' : 'レス検索') + ' | 異能スレ アーカイブ';
@@ -700,6 +745,7 @@
       '<button class="btn" type="submit">検索</button></div>' +
       '<div class="muted small">すべての条件を満たす「1つのレス」を探します。例: 名前に「刃線」、本文に「ヴィラン」 → 刃線さんがヴィランと書いたレス</div>' +
       '<div class="controls">' +
+      '<label>対象 <select id="s-cat">' + catOptions(o.cat, 'すべてのスレ') + '</select></label>' +
       '<label>スレ番号 <input type="number" id="s-from" min="1" placeholder="最小" value="' + esc(o.from) + '"> 〜 <input type="number" id="s-to" min="1" placeholder="最大" value="' + esc(o.to) + '"></label>' +
       '<label>並び替え <select id="s-sort">' + SEARCH_SORTS.map(function (s) {
         return '<option value="' + s[0] + '"' + (o.sort === s[0] ? ' selected' : '') + '>' + s[1] + '</option>';
@@ -728,6 +774,7 @@
       e.preventDefault();
       var p = new URLSearchParams();
       readConds().forEach(function (r) { if (r.q.trim()) p.append('c', r.f + '|' + (r.ex ? 1 : 0) + '|' + r.q); });
+      if ($('#s-cat').value !== 'all') p.set('cat', $('#s-cat').value);
       if ($('#s-from').value) p.set('from', $('#s-from').value);
       if ($('#s-to').value) p.set('to', $('#s-to').value);
       p.set('sort', $('#s-sort').value);
@@ -752,7 +799,11 @@
   function runSearch(o, conds) {
     var token = ++searchToken;
     var from = parseInt(o.from, 10) || 0, to = parseInt(o.to, 10) || Infinity;
-    var scope = manifest.threads.filter(function (t) { return t.number >= from && t.number <= to; });
+    var scope = manifest.threads.filter(function (t) {
+      if (o.cat && o.cat !== 'all' && catOf(t) !== o.cat) return false;
+      var n = t.number || 0;
+      return n >= from && n <= to;
+    });
     var results = [], done = 0, limit = 100, dirty = true, finished = false;
     var status = $('#s-status'), bar = $('#s-bar'), box = $('#s-results');
     // 色を付ける語(本文の条件 / 名前の条件)
@@ -850,7 +901,7 @@
     return r.json();
   }).then(function (m) {
     manifest = m;
-    m.threads.forEach(function (t) { byId.set(t.id, t); byNumber.set(t.number, t); });
+    m.threads.forEach(function (t) { byId.set(t.id, t); if (t.number !== null && t.number !== undefined) byNumber.set(numKey(t), t); });
     currentRoute = location.hash.slice(1);
     show(currentRoute);
   }).catch(function (e) {
