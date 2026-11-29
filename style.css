@@ -251,3 +251,19 @@ h1.title .catbadge { font-size: 1.3rem; vertical-align: middle; }
 h2.sec-title { font-size: 1.9rem; margin: 24px 0 2px; padding-bottom: 3px; border-bottom: 2px solid var(--line); }
 .subtag { display: inline-block; font-size: 1.1rem; padding: 0 7px; margin-right: 6px; border-radius: 4px; background: #ffe9c2; color: #5a3b00; white-space: nowrap; }
 :root[data-theme="dark"] .subtag { background: #5a4420; color: #ffe2a8; }
+
+/* テーマ・カラーカスタム */
+.theme-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+.theme-row button { padding: 5px 12px; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 4px; cursor: pointer; font-size: 1.3rem; }
+.theme-row button.on { background: var(--badge-bg); color: #fff; border-color: var(--badge-bg); }
+.theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px 14px; margin: 6px 0; }
+.theme-grid.one { grid-template-columns: 1fr; }
+.tm-item { display: flex; align-items: center; gap: 8px; font-size: 1.3rem; cursor: pointer; }
+.tm-item input[type=color] { width: 44px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; cursor: pointer; }
+.tm-item2 { font-size: 1.3rem; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tm-item2 input[type=range] { width: 200px; max-width: 60vw; }
+.tm-preview { border: 1px solid var(--line); background: var(--panel); border-radius: 4px; padding: 8px 10px; }
+.tm-pv-no { background: var(--badge-bg); color: #fff; border-radius: 3px; padding: 0 6px; font-size: 1.25rem; }
+.tm-pv-name { color: var(--name); font-weight: bold; font-size: 1.3rem; }
+.tm-pv-sub { color: var(--sub); font-size: 1.25rem; }
+.tm-pv-body { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 6px; font-size: 1.6rem; }

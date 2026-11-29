@@ -38,8 +38,64 @@
     $('#darkmode').addEventListener('change', function (e) {
       applyTheme(e.target.checked);
       try { localStorage.setItem('isou_theme', e.target.checked ? 'dark' : 'light'); } catch (err) {}
+      if (/^#\/extras\/theme/.test(location.hash) && typeof renderTheme === 'function') renderTheme();
     });
   })();
+
+
+  /* ---------- テーマ・カラーカスタム ---------- */
+  var CUSTOM_KEY = 'isou_custom';
+  var THEME_VARS = [['bg', 'ページの背景'], ['panel', 'スレ・レスの背景'], ['text', '文字の色'], ['sub', '薄い文字(日付など)'],
+    ['link', 'リンクの色'], ['name', '名前の色'], ['line', '区切り線'], ['badge-bg', 'レス番号の背景'], ['head-line', '見出しの線']];
+  var THEME_DEF = {
+    light: { bg: '#f1f1f1', panel: '#ffffff', text: '#222222', sub: '#666666', line: '#d9d9d9', link: '#1a62c9', name: '#1a62c9', 'badge-bg': '#4a86d8', 'head-line': '#2f6fcf' },
+    dark: { bg: '#15171a', panel: '#1f2226', text: '#e6e6e6', sub: '#a0a0a0', line: '#3a3f45', link: '#6fa8ff', name: '#6fa8ff', 'badge-bg': '#2f5da8', 'head-line': '#4a86d8' }
+  };
+  var THEME_PRESETS = [
+    { name: '標準', mode: 'light', c: {} },
+    { name: 'セピア', mode: 'light', c: { bg: '#efe6d2', panel: '#faf3e3', text: '#4a3b28', sub: '#8a7a62', line: '#d8c9a8', link: '#a0521d', name: '#a0521d', 'badge-bg': '#b8864b', 'head-line': '#b8864b' } },
+    { name: 'ミント', mode: 'light', c: { bg: '#e6f2ec', panel: '#ffffff', text: '#1f2d27', sub: '#5f7a6d', line: '#c3dccf', link: '#1d7a55', name: '#1d7a55', 'badge-bg': '#3a9d76', 'head-line': '#2f8a65' } },
+    { name: 'さくら', mode: 'light', c: { bg: '#f8e9ee', panel: '#fffafc', text: '#3a2630', sub: '#8a6573', line: '#ecc9d5', link: '#c2417a', name: '#c2417a', 'badge-bg': '#d96a98', 'head-line': '#d96a98' } },
+    { name: '標準(ダーク)', mode: 'dark', c: {} },
+    { name: '漆黒', mode: 'dark', c: { bg: '#000000', panel: '#0d0d0f', text: '#e0e0e0', sub: '#8d8d8d', line: '#2a2a2e', link: '#7db4ff', name: '#7db4ff', 'badge-bg': '#2a4f8f', 'head-line': '#3d6fc0' } },
+    { name: '紺', mode: 'dark', c: { bg: '#0e1626', panel: '#16213a', text: '#dfe7f5', sub: '#8fa0c0', line: '#2c3b5c', link: '#8cc0ff', name: '#8cc0ff', 'badge-bg': '#2f5da8', 'head-line': '#4a86d8' } }
+  ];
+  var THEME_FONTS = [
+    ['', '標準(ゴシック体)'],
+    ['"Hiragino Mincho ProN","Yu Mincho","MS PMincho",serif', '明朝体'],
+    ['"MS PGothic","Osaka","IPAMonaPGothic",monospace', 'AA向け(MS Pゴシック風)'],
+    ['"Hiragino Maru Gothic ProN","Rounded Mplus 1c","Meiryo",sans-serif', '丸ゴシック風']
+  ];
+  var custom = (function () {
+    var c = { light: {}, dark: {}, scale: 100, font: '', lh: 0 };
+    try {
+      var r = JSON.parse(localStorage.getItem(CUSTOM_KEY) || 'null');
+      if (r && typeof r === 'object') {
+        c.light = r.light || {}; c.dark = r.dark || {};
+        c.scale = +r.scale || 100; c.font = r.font || ''; c.lh = +r.lh || 0;
+      }
+    } catch (e) {}
+    return c;
+  })();
+  function saveCustom() { try { localStorage.setItem(CUSTOM_KEY, JSON.stringify(custom)); } catch (e) {} }
+  function applyCustom() {
+    var css = '';
+    ['light', 'dark'].forEach(function (mode) {
+      var o = custom[mode], rules = '';
+      Object.keys(o).forEach(function (k) {
+        if (/^#[0-9a-fA-F]{6}$/.test(o[k])) rules += '--' + k + ':' + o[k] + ';';
+      });
+      if (/^#[0-9a-fA-F]{6}$/.test(o.panel || '')) rules += '--popup-bg:' + o.panel + ';--input-bg:' + o.panel + ';';
+      if (rules) css += ':root[data-theme="' + mode + '"]{' + rules + '}\n';
+    });
+    if (custom.scale && custom.scale !== 100) css += 'html{font-size:' + (62.5 * custom.scale / 100) + '%}\n';
+    if (custom.font) css += 'body,button,input,select,textarea{font-family:' + custom.font + '}\n';
+    if (custom.lh) css += '.resbody p{line-height:' + custom.lh + '}\n';
+    var el = document.getElementById('custom-style');
+    if (!el) { el = document.createElement('style'); el.id = 'custom-style'; document.head.appendChild(el); }
+    el.textContent = css;
+  }
+  applyCustom();
 
   /* ---------- データ ---------- */
   var manifest = null;
@@ -360,6 +416,7 @@
     else if (path === '/extras') renderExtras();
     else if (path === '/extras/bookmarks') renderBookmarks();
     else if (path === '/extras/miss') renderMiss();
+    else if (path === '/extras/theme') renderTheme();
     else renderHome();
     if (!(m && m[2])) window.scrollTo(0, 0);
   }
@@ -531,8 +588,78 @@
     app.innerHTML = extrasCrumbs() + '<h1 class="title">おまけ機能</h1>' +
       '<div class="extras-grid">' +
       '<a class="extra-card" href="#/extras/bookmarks"><b>★ ブックマーク</b><span>ブックマークしたスレとレスの一覧です(現在 ' + bmList().length + ' 件)。</span></a>' +
+      '<a class="extra-card" href="#/extras/theme"><b>🎨 テーマ・カラーカスタム</b><span>色・文字の大きさ・フォントを、自由に変えられます。</span></a>' +
       '<a class="extra-card" href="#/extras/miss"><b>ミススレ立て</b><span>欠番・重複スレの一覧です(現在 ' + missN + ' 件)。</span></a>' +
       '</div><p class="muted">便利機能は、今後ここに追加していきます。</p>';
+  }
+
+  function renderTheme() {
+    document.title = 'テーマ・カラーカスタム | 異能スレ アーカイブ';
+    var mode = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+    var cur = custom[mode], def = THEME_DEF[mode];
+    var h = extrasCrumbs('テーマ・カラーカスタム') + '<h1 class="title">テーマ・カラーカスタム</h1>' +
+      '<p class="muted">色の四角を押すと、好きな色を選べます。変更はすぐ画面に反映され、このブラウザの中に保存されます(端末やブラウザを変えると引き継がれません)。</p>' +
+      '<h2 class="sec">編集するモード</h2><div class="theme-row">' +
+      '<button type="button" class="tm-mode' + (mode === 'light' ? ' on' : '') + '" data-m="light">ライト</button>' +
+      '<button type="button" class="tm-mode' + (mode === 'dark' ? ' on' : '') + '" data-m="dark">ダーク</button>' +
+      '<span class="muted small">ライトとダークで、別々の色を設定できます。</span></div>' +
+      '<h2 class="sec">おすすめの配色</h2><div class="theme-row">' +
+      THEME_PRESETS.filter(function (p) { return p.mode === mode; }).map(function (p, i) {
+        return '<button type="button" class="tm-preset" data-p="' + THEME_PRESETS.indexOf(p) + '">' + esc(p.name) + '</button>';
+      }).join('') + '</div>' +
+      '<h2 class="sec">色</h2><div class="theme-grid">' +
+      THEME_VARS.map(function (v) {
+        var val = cur[v[0]] || def[v[0]];
+        return '<label class="tm-item"><input type="color" data-v="' + v[0] + '" value="' + val + '"><span>' + v[1] + '</span></label>';
+      }).join('') + '</div>' +
+      '<h2 class="sec">文字</h2><div class="theme-grid one">' +
+      '<label class="tm-item2">文字の大きさ <input type="range" id="tm-scale" min="70" max="160" step="5" value="' + custom.scale + '"> <b id="tm-scale-v">' + custom.scale + '%</b></label>' +
+      '<label class="tm-item2">レス本文の行間 <input type="range" id="tm-lh" min="0" max="2.4" step="0.1" value="' + custom.lh + '"> <b id="tm-lh-v">' + (custom.lh ? custom.lh : '標準') + '</b></label>' +
+      '<label class="tm-item2">フォント <select id="tm-font">' + THEME_FONTS.map(function (f) {
+        return '<option value="' + esc(f[0]) + '"' + (f[0] === custom.font ? ' selected' : '') + '>' + esc(f[1]) + '</option>';
+      }).join('') + '</select></label></div>' +
+      '<h2 class="sec">プレビュー</h2>' +
+      '<div class="tm-preview"><div class="tm-pv-head"><span class="tm-pv-no">12</span> <span class="tm-pv-name">名無しさん</span> <span class="tm-pv-sub">2026/11/29 15:34</span></div>' +
+      '<div class="tm-pv-body">これはプレビューです。<a href="javascript:void(0)">リンクの色</a>や文字の大きさを確認できます。</div></div>' +
+      '<div class="theme-row" style="margin-top:14px"><button type="button" id="tm-reset-mode">このモードの色を標準に戻す</button> <button type="button" id="tm-reset-all">すべて標準に戻す</button></div>';
+    app.innerHTML = h;
+
+    function setMode(m) {
+      applyTheme(m === 'dark');
+      try { localStorage.setItem('isou_theme', m); } catch (e) {}
+      renderTheme();
+    }
+    Array.prototype.forEach.call(app.querySelectorAll('.tm-mode'), function (b) {
+      b.addEventListener('click', function () { setMode(b.getAttribute('data-m')); });
+    });
+    Array.prototype.forEach.call(app.querySelectorAll('.tm-preset'), function (b) {
+      b.addEventListener('click', function () {
+        var p = THEME_PRESETS[+b.getAttribute('data-p')];
+        custom[mode] = JSON.parse(JSON.stringify(p.c));
+        saveCustom(); applyCustom(); renderTheme();
+      });
+    });
+    Array.prototype.forEach.call(app.querySelectorAll('input[type=color]'), function (inp) {
+      inp.addEventListener('input', function () {
+        custom[mode][inp.getAttribute('data-v')] = inp.value;
+        saveCustom(); applyCustom();
+      });
+    });
+    $('#tm-scale').addEventListener('input', function (e) {
+      custom.scale = +e.target.value; $('#tm-scale-v').textContent = custom.scale + '%'; saveCustom(); applyCustom();
+    });
+    $('#tm-lh').addEventListener('input', function (e) {
+      custom.lh = +e.target.value; $('#tm-lh-v').textContent = custom.lh ? custom.lh : '標準'; saveCustom(); applyCustom();
+    });
+    $('#tm-font').addEventListener('change', function (e) {
+      custom.font = e.target.value; saveCustom(); applyCustom();
+    });
+    $('#tm-reset-mode').addEventListener('click', function () {
+      custom[mode] = {}; saveCustom(); applyCustom(); renderTheme();
+    });
+    $('#tm-reset-all').addEventListener('click', function () {
+      custom = { light: {}, dark: {}, scale: 100, font: '', lh: 0 }; saveCustom(); applyCustom(); renderTheme();
+    });
   }
 
   function renderBookmarks() {
