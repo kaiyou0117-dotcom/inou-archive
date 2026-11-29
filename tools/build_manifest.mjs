@@ -32,12 +32,18 @@ for (const f of names.filter((n) => PATTERN.test(n) || EXTRA.test(n))) {
   const posts = d.posts || [];
   const isExtra = EXTRA.test(f);
   const number = typeof d.number === 'number' ? d.number : null;
+  // 種類は「イベント：レース」のように書くと、「イベント」(種類)と「レース」(イベント名)に分ける
+  const rawCat = isExtra ? String(d.category || '特殊') : MAIN_CAT;
+  const sp = rawCat.split(/[：:]/);
+  const cat = sp[0].trim() || '特殊';
+  const sub = sp.length > 1 ? sp.slice(1).join('：').trim() : '';
   const entry = {
     id: String(d.threadId),
     number,
-    cat: isExtra ? String(d.category || '特殊') : MAIN_CAT,
-    // タイトルに番号がないスレ(スレ主のミス)は、手動で付けた番号を末尾に足して表示する
-    title: number === null || /\d+\s*$/.test(d.title || '') ? d.title : `${(d.title || '').trim()} ${number}`,
+    cat,
+    sub,
+    // タイトルに番号がないスレ(スレ主のミス)は、手動で付けた番号を末尾に足して表示する(イベント名つきは足さない)
+    title: sub || number === null || /\d+\s*$/.test(d.title || '') ? d.title : `${(d.title || '').trim()} ${number}`,
     count: posts.length,
     expectedCount: d.expectedCount ?? null,
     deleted: posts.filter((p) => p.deleted).length,

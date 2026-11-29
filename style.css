@@ -249,3 +249,5 @@ input.bm-memo { width: min(360px, 100%); margin-left: 10px; font-size: 1.3rem; }
 :root[data-theme="dark"] .catbadge.sub { background: #3a2d58; color: #ddd0f5; }
 h1.title .catbadge { font-size: 1.3rem; vertical-align: middle; }
 h2.sec-title { font-size: 1.9rem; margin: 24px 0 2px; padding-bottom: 3px; border-bottom: 2px solid var(--line); }
+.subtag { display: inline-block; font-size: 1.1rem; padding: 0 7px; margin-right: 6px; border-radius: 4px; background: #ffe9c2; color: #5a3b00; white-space: nowrap; }
+:root[data-theme="dark"] .subtag { background: #5a4420; color: #ffe2a8; }

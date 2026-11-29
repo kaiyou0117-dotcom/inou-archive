@@ -49,6 +49,7 @@
   function catOf(t) { return t.cat || MAIN_CAT; }
   function catLabel(c) { return c === MAIN_CAT ? '表スレ' : c; }
   function numKey(t) { return catOf(t) + ':' + t.number; }
+  function subTag(t) { return t.sub ? '<span class="subtag">' + esc(t.sub) + '</span>' : ''; }
   function catList() {
     var seen = {}, out = [];
     manifest.threads.forEach(function (t) { var c = catOf(t); if (!seen[c]) { seen[c] = 1; out.push(c); } });
@@ -409,7 +410,7 @@
     var f = norm(listState.filter).trim();
     var rows = manifest.threads.filter(function (t) {
       if (listState.cat !== 'all' && catOf(t) !== listState.cat) return false;
-      return !f || norm(t.title + ' ' + (t.number === null ? '' : t.number) + ' ' + catLabel(catOf(t))).indexOf(f) >= 0;
+      return !f || norm(t.title + ' ' + (t.number === null ? '' : t.number) + ' ' + catLabel(catOf(t)) + ' ' + (t.sub || '')).indexOf(f) >= 0;
     });
     var k = listState.key, d = listState.dir;
     rows = rows.slice().sort(function (a, b) {
@@ -438,7 +439,7 @@
     $('#ls-body').innerHTML = rows.map(function (t) {
       return '<tr><td class="num">' + numText(t) + '</td>' +
         '<td><span class="catbadge' + (catOf(t) === MAIN_CAT ? '' : ' sub') + '">' + esc(catLabel(catOf(t))) + '</span></td>' +
-        '<td>' + bmBtn(t.id, 0) + '<a class="t-title" href="#/t/' + t.id + '">' + esc(t.title) + '</a></td>' +
+        '<td>' + bmBtn(t.id, 0) + subTag(t) + '<a class="t-title" href="#/t/' + t.id + '">' + esc(t.title) + '</a></td>' +
         '<td class="num">' + t.count + '</td>' +
         '<td class="num hide-sm">' + t.images + '</td>' +
         '<td class="hide-sm">' + fmtDate(t.firstTs) + '</td>' +
@@ -465,11 +466,11 @@
     getThread(id).then(function (data) {
       if (currentRoute && currentRoute.indexOf('/t/' + id) !== 0) return;
       var prev = null, next = null, cc = catOf(t);
-      if (t.number !== null && t.number !== undefined) { prev = byNumber.get(cc + ':' + (t.number - 1)) || null; next = byNumber.get(cc + ':' + (t.number + 1)) || null; }
+      if (t.number !== null && t.number !== undefined && !t.sub) { prev = byNumber.get(cc + ':' + (t.number - 1)) || null; next = byNumber.get(cc + ':' + (t.number + 1)) || null; }
       if (!prev && t.prevId && byId.has(t.prevId)) prev = byId.get(t.prevId);
       if (!next) next = manifest.threads.filter(function (x) { return x.prevId === t.id; })[0] || null;
       var lbl = function (x) { return x.number === null || x.number === undefined ? '番号なし' : x.number; };
-      var h = crumbs(t.title, id) + '<h1 class="title">' + bmBtn(id, 0) + esc(t.title) + (cc === MAIN_CAT ? '' : ' <span class="catbadge sub">' + esc(catLabel(cc)) + '</span>') + '</h1>';
+      var h = crumbs(t.title, id) + '<h1 class="title">' + bmBtn(id, 0) + esc(t.title) + (cc === MAIN_CAT ? '' : ' <span class="catbadge sub">' + esc(catLabel(cc)) + '</span>') + (t.sub ? ' ' + subTag(t) : '') + '</h1>';
       var origUrl = ORIGIN_BOARD + id + '/';
       h += '<div class="orig-url">元のスレ(あにまん掲示板): <a href="' + esc(origUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(origUrl) + '</a></div>';
       h += '<div class="thread-tools">' +
@@ -583,7 +584,7 @@
 
   // 欠番・重複・レス数の不一致を調べる(種類ごとに)
   function missInfo(cat) {
-    var th = manifest.threads.filter(function (t) { return catOf(t) === cat && t.number !== null && t.number !== undefined; });
+    var th = manifest.threads.filter(function (t) { return catOf(t) === cat && !t.sub && t.number !== null && t.number !== undefined; });
     var nums = {}, i, min = Infinity, max = -Infinity;
     th.forEach(function (t) { (nums[t.number] = nums[t.number] || []).push(t); if (t.number < min) min = t.number; if (t.number > max) max = t.number; });
     var missing = [], dups = [];
@@ -897,7 +898,7 @@
     return r.json();
   }).then(function (m) {
     manifest = m;
-    m.threads.forEach(function (t) { byId.set(t.id, t); if (t.number !== null && t.number !== undefined) byNumber.set(numKey(t), t); });
+    m.threads.forEach(function (t) { byId.set(t.id, t); if (t.number !== null && t.number !== undefined && !t.sub) byNumber.set(numKey(t), t); });
     currentRoute = location.hash.slice(1);
     show(currentRoute);
   }).catch(function (e) {
