@@ -439,7 +439,7 @@
     $('#ls-body').innerHTML = rows.map(function (t) {
       return '<tr><td class="num">' + numText(t) + '</td>' +
         '<td><span class="catbadge' + (catOf(t) === MAIN_CAT ? '' : ' sub') + '">' + esc(catLabel(catOf(t))) + '</span></td>' +
-        '<td>' + bmBtn(t.id, 0) + subTag(t) + '<a class="t-title" href="#/t/' + t.id + '">' + esc(t.title) + '</a></td>' +
+        '<td>' + bmBtn(t.id, 0) + '<a class="t-title" href="#/t/' + t.id + '">' + esc(t.title) + '</a></td>' +
         '<td class="num">' + t.count + '</td>' +
         '<td class="num hide-sm">' + t.images + '</td>' +
         '<td class="hide-sm">' + fmtDate(t.firstTs) + '</td>' +
