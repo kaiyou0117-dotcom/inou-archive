@@ -739,7 +739,7 @@
       '<div id="conds"></div>' +
       '<div class="controls"><button type="button" class="btn sub" id="add-cond">＋ 条件を追加</button>' +
       '<button class="btn" type="submit">検索</button></div>' +
-      '<div class="muted small">すべての条件を満たす「1つのレス」を探します。例: 名前に「刃線」、本文に「ヴィラン」 → 刃線さんがヴィランと書いたレス</div>' +
+      '<div class="muted small">条件を満たすレスを探します。例: 名前で「〇〇」、本文で「△△」 → 「〇〇さんが△△と書いたレス」</div>' +
       '<div class="controls">' +
       '<label>対象 <select id="s-cat">' + catOptions(o.cat, 'すべてのスレ') + '</select></label>' +
       '<label>スレ番号 <input type="number" id="s-from" min="1" placeholder="最小" value="' + esc(o.from) + '"> 〜 <input type="number" id="s-to" min="1" placeholder="最大" value="' + esc(o.to) + '"></label>' +
