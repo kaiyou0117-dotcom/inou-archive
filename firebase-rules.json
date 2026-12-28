@@ -5,7 +5,7 @@
     "threadIndex": {
       ".read": true,
       "$id": {
-        ".write": "!newData.exists() || !data.exists() || newData.child('count').val() >= data.child('count').val()",
+        ".write": true,
         ".validate": "newData.hasChildren(['id', 'title', 'count', 'cat']) && newData.child('title').isString() && newData.child('title').val().length < 300 && newData.child('count').isNumber()"
       }
     },
@@ -14,6 +14,22 @@
         ".read": true,
         ".write": true,
         ".validate": "newData.hasChildren(['json', 'rev']) && newData.child('json').isString() && newData.child('json').val().length < 5500000"
+      }
+    },
+    "versions": {
+      "$id": {
+        "$rev": {
+          ".read": true,
+          ".write": "!data.exists()",
+          ".validate": "newData.hasChildren(['json', 'entry', 'rev']) && newData.child('json').isString() && newData.child('json').val().length < 5500000"
+        }
+      }
+    },
+    "history": {
+      ".read": true,
+      "$key": {
+        ".write": "!data.exists()",
+        ".validate": "newData.hasChildren(['at', 'kind', 'items']) && newData.child('at').isNumber() && newData.child('kind').isString()"
       }
     }
   }

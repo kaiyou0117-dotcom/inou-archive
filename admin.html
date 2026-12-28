@@ -36,6 +36,12 @@
   #drop { border:2px dashed var(--line); border-radius:8px; padding:18px; text-align:center; color:var(--sub); }
   #drop.on { border-color:var(--accent); color:var(--accent); }
   .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; }
+  details.day { border:1px solid var(--line); border-radius:6px; margin:8px 0; padding:4px 10px; }
+  details.day > summary { cursor:pointer; padding:4px 0; }
+  .h-ent { border-top:1px solid var(--line); padding:8px 0; }
+  .h-ent .tag { display:inline-block; padding:0 8px; border-radius:10px; font-size:12px; color:#fff; background:#2f6fcf; margin-right:6px; }
+  .tag.delete { background:#c0392b !important; } .tag.undo { background:#b36b00 !important; } .tag.restore { background:#7a3fb5 !important; }
+  .h-ent details { margin:4px 0 4px 8px; }
   .st-new { color:var(--ok); } .st-over { color:var(--warn); } .st-bad { color:var(--err); }
 </style>
 </head>
@@ -74,6 +80,13 @@
       <h2>3. バックアップ</h2>
       <p class="muted">Firebaseにあるスレを、すべて1つのファイルに保存します。Firebaseが使えなくなったときや、引っ越しのときの保険です。ときどき保存して、大切に保管してください。</p>
       <div class="row"><button id="btn-backup">バックアップを保存する</button></div>
+    </section>
+
+    <section>
+      <h2>4. 変更の履歴</h2>
+      <p class="muted">追加・削除・上書きは、1回ごとにまとめて、日付別に記録されます。履歴から、その変更で入れたものを取り消したり、その時点の状態に戻したりできます。戻した操作も、履歴に残ります(戻したことを、さらに戻せます)。GitHubに置いてある元の魚拓は、履歴の対象外です。</p>
+      <div class="row"><button id="btn-hist">履歴を表示する</button></div>
+      <div id="hist-list" hidden></div>
     </section>
   </div>
 </main>
@@ -217,24 +230,31 @@ $('#btn-upload').onclick = async () => {
   const todo = pending.filter((p) => !p.bad && p.sel);
   if (!todo.length) { say('追加するスレがチェックされていません。', 'warn'); return; }
   const over = todo.filter((p) => p.st === 'over').length;
-  if (!confirm(`${todo.length} 件のスレを追加します。${over ? `\nそのうち ${over} 件は、既にあるスレの上書きです。` : ''}\nよろしいですか?`)) return;
+  if (!confirm(`${todo.length} 件のスレを追加します。${over ? `\nそのうち ${over} 件は、既にあるスレの上書きです。` : ''}\n(あとで、履歴から取り消せます)\nよろしいですか?`)) return;
   $('#btn-upload').disabled = true;
-  let done = 0; const failed = [];
+  const items = []; const failed = [];
   for (const p of todo) {
-    $('#up-progress').textContent = `追加中… ${done + 1} / ${todo.length}  ${p.entry.title}`;
+    $('#up-progress').textContent = `追加中… ${items.length + failed.length + 1} / ${todo.length}  ${p.entry.title}`;
     const now = Date.now();
+    const existed = !!fbIndex[p.entry.id];
     const entry = { ...p.entry, rev: now, addedAt: fbIndex[p.entry.id]?.addedAt || now, updatedAt: now };
     const clean = JSON.parse(JSON.stringify(entry));       // undefined を取り除く
     try {
-      await fbUpdate({ ['threads/' + entry.id]: { json: p.json, savedAt: entry.savedAt || '', rev: now }, ['threadIndex/' + entry.id]: clean });
-      done++;
+      await fbUpdate({
+        ['versions/' + entry.id + '/' + now]: { json: p.json, entry: clean, rev: now },
+        ['threads/' + entry.id]: { json: p.json, savedAt: entry.savedAt || '', rev: now },
+        ['threadIndex/' + entry.id]: clean,
+      });
+      items.push(meta(clean, now, existed ? 'update' : 'add'));
     } catch (e) { failed.push(`${p.entry.title}: ${errText(e)}`); }
   }
+  let logNote = '';
+  if (items.length) { try { await logHistory('add', items, ''); } catch (e) { logNote = '\n(履歴の記録に失敗しました: ' + errText(e) + ')'; } }
   $('#btn-upload').disabled = false;
   $('#up-progress').textContent = '';
-  if (failed.length) say(`${done} 件を追加しました。追加できなかったもの:\n` + failed.join('\n'), 'err');
-  else { say(`${done} 件のスレを追加しました。サイトを再読み込み(Ctrl+F5)すると、表示されます。`); pending = []; renderPending(); }
-  await loadList();
+  if (failed.length) say(`${items.length} 件を追加しました。追加できなかったもの:\n` + failed.join('\n') + logNote, 'err');
+  else { say(`${items.length} 件のスレを追加しました。サイトを再読み込み(Ctrl+F5)すると、表示されます。` + logNote, logNote ? 'warn' : 'ok'); pending = []; renderPending(); }
+  await loadList(); if (histShown) await loadHistory();
 };
 
 /* ---------- 一覧と削除 ---------- */
@@ -258,12 +278,133 @@ $('#btn-delete').onclick = async () => {
   const ids = [...document.querySelectorAll('#list-table input[type=checkbox]:checked')].map((c) => c.getAttribute('data-id'));
   if (!ids.length) { say('削除するスレがチェックされていません。', 'warn'); return; }
   const names = ids.map((id) => '・' + (fbIndex[id]?.title || id)).slice(0, 15).join('\n') + (ids.length > 15 ? `\n…ほか ${ids.length - 15} 件` : '');
-  if (!confirm(`次の ${ids.length} 件を削除します。元に戻せません(バックアップがなければ、データは消えます)。\n\n${names}\n\n本当に削除しますか?`)) return;
+  if (!confirm(`次の ${ids.length} 件をサイトから外します。\n(古い版は保存されていて、履歴から元に戻せます)\n\n${names}\n\nよろしいですか?`)) return;
+  const items = ids.map((id) => meta(fbIndex[id] || { id, title: id }, null, 'delete'));
   const upd = {};
   ids.forEach((id) => { upd['threads/' + id] = null; upd['threadIndex/' + id] = null; });
-  try { await fbUpdate(upd); say(`${ids.length} 件を削除しました。`); } catch (e) { say(errText(e), 'err'); }
-  await loadList();
+  try {
+    await fbUpdate(upd);
+    try { await logHistory('delete', items, ''); say(`${ids.length} 件を削除しました。`); }
+    catch (e) { say(`${ids.length} 件を削除しましたが、履歴の記録に失敗しました: ` + errText(e), 'warn'); }
+  } catch (e) { say(errText(e), 'err'); }
+  await loadList(); if (histShown) await loadHistory();
 };
+
+/* ---------- 変更の履歴 ---------- */
+const KIND = { add: '追加', delete: '削除', undo: '取り消し', restore: 'その時点に戻した' };
+const ACT = { add: '新規', update: '上書き', delete: '削除', back: '戻した' };
+let hist = [];            // 古い順
+let histShown = false;
+const keyNow = () => String(Date.now()).padStart(13, '0') + '-' + Math.random().toString(36).slice(2, 5);
+function meta(e, v, act) {
+  return JSON.parse(JSON.stringify({ id: String(e.id), title: e.title || '', number: e.number ?? undefined, cat: e.cat || '', sub: e.sub || undefined, count: e.count ?? undefined, v: v ?? undefined, act }));
+}
+async function logHistory(kind, items, note) {
+  const rec = JSON.parse(JSON.stringify({ at: Date.now(), kind, note: note || '', items }));
+  const r = await fetch(`${FB}/history/${keyNow()}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rec) });
+  if (!r.ok) throw new Error(`履歴の書き込みに失敗しました (${r.status})`);
+}
+async function loadHistory() {
+  try {
+    const o = (await fbGet('history')) || {};
+    hist = Object.entries(o).sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([key, r]) => ({ key, ...r, items: Object.values(r.items || {}) }));
+  } catch (e) { say(errText(e), 'err'); hist = []; }
+  renderHistory();
+}
+// 履歴の先頭から n 件ぶんを順に当てはめたときの、各スレの版(null = サイトにない)
+function stateAfter(n) {
+  const m = new Map();
+  for (let i = 0; i < n; i++) for (const it of hist[i].items) m.set(String(it.id), it.v === undefined || it.v === null ? null : it.v);
+  return m;
+}
+function diffTo(target) {            // 今の状態と違うものだけを返す
+  const cur = stateAfter(hist.length); const out = [];
+  for (const [id, v] of target) { const c = cur.has(id) ? cur.get(id) : null; if (String(v ?? '') !== String(c ?? '')) out.push({ id, v: v ?? null }); }
+  return out;
+}
+async function commit(changes, kind, note) {
+  const now = Date.now(); const items = []; const failed = [];
+  for (const ch of changes) {
+    try {
+      if (ch.v === null) {
+        const old = fbIndex[ch.id] || { id: ch.id, title: ch.id };
+        await fbUpdate({ ['threads/' + ch.id]: null, ['threadIndex/' + ch.id]: null });
+        items.push(meta(old, null, 'delete'));
+      } else {
+        const ver = await fbGet(`versions/${ch.id}/${ch.v}`);
+        if (!ver || !ver.json) throw new Error('保存されている古い版が見つかりません');
+        const e = JSON.parse(JSON.stringify({ ...ver.entry, rev: now, updatedAt: now }));
+        await fbUpdate({ ['threads/' + ch.id]: { json: ver.json, savedAt: e.savedAt || '', rev: now }, ['threadIndex/' + ch.id]: e });
+        items.push(meta(e, ch.v, 'back'));
+      }
+    } catch (er) { failed.push(`${(fbIndex[ch.id] && fbIndex[ch.id].title) || ch.id}: ${errText(er)}`); }
+  }
+  if (items.length) await logHistory(kind, items, note);
+  return { n: items.length, failed };
+}
+const fmtTime = (t) => new Date(t).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+const fmtDay = (t) => new Date(t).toLocaleDateString('ja-JP', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
+function sumText(items) {
+  const c = {}; items.forEach((it) => { c[it.act] = (c[it.act] || 0) + 1; });
+  return Object.keys(ACT).filter((k) => c[k]).map((k) => `${c[k]}件 ${ACT[k]}`).join(' / ');
+}
+function renderHistory() {
+  const box = $('#hist-list'); box.hidden = false;
+  if (!hist.length) { box.innerHTML = '<p class="muted">まだ履歴はありません。</p>'; return; }
+  const days = new Map();
+  for (let i = hist.length - 1; i >= 0; i--) { const d = fmtDay(hist[i].at); if (!days.has(d)) days.set(d, []); days.get(d).push(i); }
+  let first = true; let html = '';
+  for (const [d, idxs] of days) {
+    html += `<details class="day" ${first ? 'open' : ''}><summary><b>${esc(d)}</b> <span class="muted">(${idxs.length} 回の変更)</span></summary>`;
+    first = false;
+    for (const i of idxs) {
+      const h = hist[i];
+      html += `<div class="h-ent"><span class="tag ${esc(h.kind)}">${esc(KIND[h.kind] || h.kind)}</span><b>${fmtTime(h.at)}</b> ${esc(sumText(h.items))}${h.note ? ` <span class="muted">${esc(h.note)}</span>` : ''}
+      <details><summary class="muted">中身を見る(${h.items.length} 件)</summary><table>${h.items.map((it) => `<tr><td><input type="checkbox" data-hi="${i}" data-id="${esc(it.id)}" checked></td><td>${esc(ACT[it.act] || it.act)}</td><td>${esc(it.cat === '本編' ? '表スレ' : it.cat || '')}${it.sub ? '：' + esc(it.sub) : ''}</td><td class="num">${it.number ?? '—'}</td><td>${esc(it.title)}</td><td class="num">${it.count ?? ''}</td></tr>`).join('')}</table></details>
+      <div class="row"><button data-undo="${i}">チェックしたものを、この変更の前の状態に戻す(取り消し)</button><button data-restore="${i}">サイト全体を、この変更の直後の状態に戻す</button></div></div>`;
+    }
+    html += '</details>';
+  }
+  box.innerHTML = html;
+}
+$('#btn-hist').onclick = async () => {
+  if (histShown) { histShown = false; $('#hist-list').hidden = true; $('#btn-hist').textContent = '履歴を表示する'; return; }
+  histShown = true; $('#btn-hist').textContent = '履歴をとじる'; await loadHistory();
+};
+function listChanges(ch) {
+  const t = (id) => (fbIndex[id] && fbIndex[id].title) || (hist.flatMap((h) => h.items).reverse().find((it) => String(it.id) === id) || {}).title || id;
+  return ch.slice(0, 15).map((c) => `・${t(c.id)} → ${c.v === null ? 'サイトから外す' : '古い版に戻す'}`).join('\n') + (ch.length > 15 ? `\n…ほか ${ch.length - 15} 件` : '');
+}
+async function finish(kind, note, changes) {
+  $('#hist-list').querySelectorAll('button').forEach((b) => (b.disabled = true));
+  const r = await commit(changes, kind, note);
+  if (r.failed.length) say(`${r.n} 件を戻しました。戻せなかったもの:\n` + r.failed.join('\n'), 'err');
+  else say(`${r.n} 件を戻しました。サイトを再読み込み(Ctrl+F5)すると、反映されます。この操作も、履歴に残りました。`);
+  await loadList(); await loadHistory();
+}
+$('#hist-list').addEventListener('click', async (e) => {
+  const u = e.target.getAttribute && e.target.getAttribute('data-undo');
+  const r = e.target.getAttribute && e.target.getAttribute('data-restore');
+  if (u !== null && u !== undefined) {
+    const i = +u; const h = hist[i];
+    const ids = [...document.querySelectorAll(`#hist-list input[data-hi="${i}"]:checked`)].map((c) => c.getAttribute('data-id'));
+    if (!ids.length) { say('戻すスレがチェックされていません。', 'warn'); return; }
+    const before = stateAfter(i); const target = new Map();
+    ids.forEach((id) => target.set(id, before.has(id) ? before.get(id) : null));
+    const ch = diffTo(target);
+    if (!ch.length) { say('選んだスレは、すでにその状態です(変えるものがありません)。', 'warn'); return; }
+    if (!confirm(`${fmtDay(h.at)} ${fmtTime(h.at)} の変更を取り消します。${ch.length} 件が変わります。\n\n${listChanges(ch)}\n\nよろしいですか?(この操作も履歴に残ります)`)) return;
+    await finish('undo', `${fmtDay(h.at)} ${fmtTime(h.at)} の変更を取り消し`, ch);
+  } else if (r !== null && r !== undefined) {
+    const i = +r; const h = hist[i];
+    const st = stateAfter(i + 1); const cur = stateAfter(hist.length); const target = new Map();
+    for (const id of cur.keys()) target.set(id, st.has(id) ? st.get(id) : null);
+    const ch = diffTo(target);
+    if (!ch.length) { say('すでにその時点と同じ状態です(変えるものがありません)。', 'warn'); return; }
+    if (!confirm(`${fmtDay(h.at)} ${fmtTime(h.at)} の変更の直後の状態に、サイト全体を戻します。${ch.length} 件が変わります。\n\n${listChanges(ch)}\n\nよろしいですか?(この操作も履歴に残ります)`)) return;
+    await finish('restore', `${fmtDay(h.at)} ${fmtTime(h.at)} の時点に戻した`, ch);
+  }
+});
 
 /* ---------- バックアップ ---------- */
 $('#btn-backup').onclick = async () => {
