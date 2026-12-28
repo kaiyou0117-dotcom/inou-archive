@@ -155,7 +155,18 @@
       try { db.transaction('threads', 'readwrite').objectStore('threads').put(rec); } catch (e) {}
     });
   }
-  function sigOf(t) { return t.bytes + ':' + t.savedAt; }
+  function sigOf(t) { return t.bytes + ':' + t.savedAt + (t.fb ? ':fb' + (t.rev || '') : ''); }
+  // Firebase(管理用ページから追加されたスレ)の置き場。つながらなくても、GitHub上の魚拓だけで動く
+  var FB_URL = (window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.databaseURL || '').replace(/\/$/, '');
+  function fbFetch(path, ms) {
+    var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, ms || 10000) : null;
+    return fetch(FB_URL + '/' + path + '.json', ctl ? { signal: ctl.signal } : {}).then(function (r) {
+      if (timer) clearTimeout(timer);
+      if (!r.ok) throw new Error('Firebase ' + r.status);
+      return r.json();
+    }, function (e) { if (timer) clearTimeout(timer); throw e; });
+  }
 
   function getThread(id) {
     if (memCache.has(id)) return Promise.resolve(memCache.get(id));
@@ -163,10 +174,16 @@
     if (!t) return Promise.reject(new Error('スレが見つかりません: ' + id));
     return idbGet(id).then(function (rec) {
       if (rec && rec.sig === sigOf(t)) { memCache.set(id, rec.data); return rec.data; }
-      return fetch('data/' + t.file).then(function (r) {
-        if (!r.ok) throw new Error('読み込み失敗: ' + t.file);
-        return r.json();
-      }).then(function (data) {
+      var loader = t.fb
+        ? fbFetch('threads/' + encodeURIComponent(id), 30000).then(function (o) {
+            if (!o || typeof o.json !== 'string') throw new Error('読み込み失敗(Firebase): ' + id);
+            return JSON.parse(o.json);
+          })
+        : fetch('data/' + t.file).then(function (r) {
+            if (!r.ok) throw new Error('読み込み失敗: ' + t.file);
+            return r.json();
+          });
+      return loader.then(function (data) {
         memCache.set(id, data);
         idbPut({ id: id, sig: sigOf(t), data: data });
         return data;
@@ -1069,10 +1086,33 @@
   });
 
   /* ---------- 起動 ---------- */
-  fetch('data/manifest.json').then(function (r) {
-    if (!r.ok) throw new Error('data/manifest.json が見つかりません');
-    return r.json();
-  }).then(function (m) {
+  // 管理用ページで追加されたスレの一覧を取る(失敗しても、ふだんの魚拓だけで表示する)
+  function loadExtraIndex() {
+    if (!FB_URL) return Promise.resolve([]);
+    return fbFetch('threadIndex', 8000).then(function (o) {
+      return o ? Object.keys(o).map(function (k) { var e = o[k]; e.fb = true; return e; }) : [];
+    }).catch(function (e) { if (window.console) console.warn('Firebaseの追加分は読み込めませんでした:', e); return []; });
+  }
+  function sortThreads(list) {
+    list.sort(function (a, b) {
+      return ((catOf(a) === MAIN_CAT ? 0 : 1) - (catOf(b) === MAIN_CAT ? 0 : 1)) || catOf(a).localeCompare(catOf(b)) || ((b.number || 0) - (a.number || 0));
+    });
+  }
+  Promise.all([
+    fetch('data/manifest.json').then(function (r) {
+      if (!r.ok) throw new Error('data/manifest.json が見つかりません');
+      return r.json();
+    }),
+    loadExtraIndex()
+  ]).then(function (res) {
+    var m = res[0], extra = res[1];
+    if (extra.length) {
+      var ids = {};
+      extra.forEach(function (e) { ids[e.id] = e; });
+      m.threads = m.threads.filter(function (t) { return !ids[t.id]; }).concat(extra);   // 同じスレがあれば、Firebase側を優先
+      sortThreads(m.threads);
+      m.total = m.threads.length;
+    }
     manifest = m;
     m.threads.forEach(function (t) { byId.set(t.id, t); if (t.number !== null && t.number !== undefined && !t.sub) byNumber.set(numKey(t), t); });
     currentRoute = location.hash.slice(1);

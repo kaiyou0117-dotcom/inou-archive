@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>管理用ページ | 異能スレ アーカイブ</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<style>
+  :root { --bg:#f1f1f1; --panel:#fff; --text:#222; --sub:#666; --line:#d9d9d9; --accent:#2f6fcf; --warn:#b36b00; --err:#c0392b; --ok:#1e7e34; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#15171a; --panel:#1f2226; --text:#e6e6e6; --sub:#a0a0a0; --line:#3a3f45; --accent:#6fa8ff; --warn:#e0a54a; --err:#ff7d6e; --ok:#5fcf80; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 "Hiragino Kaku Gothic ProN","Hiragino Sans",Meiryo,"Yu Gothic",sans-serif; }
+  header { background:var(--panel); border-bottom:1px solid var(--line); padding:10px 16px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; }
+  header a { color:var(--accent); }
+  main { max-width:1000px; margin:0 auto; padding:14px 16px 60px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px 16px; margin:14px 0; }
+  h2 { font-size:16px; margin:0 0 8px; border-left:4px solid var(--accent); padding-left:8px; }
+  button { padding:6px 14px; border:1px solid var(--line); background:var(--panel); color:var(--text); border-radius:4px; cursor:pointer; font:inherit; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button.danger { background:var(--err); color:#fff; border-color:var(--err); }
+  button:disabled { opacity:.5; cursor:default; }
+  input[type=text] { padding:5px 8px; border:1px solid var(--line); background:var(--panel); color:var(--text); border-radius:4px; font:inherit; }
+  .muted { color:var(--sub); font-size:13px; }
+  .msg { margin:8px 0; padding:8px 10px; border-radius:6px; border:1px solid var(--line); white-space:pre-wrap; word-break:break-all; }
+  .msg.err { border-color:var(--err); color:var(--err); }
+  .msg.ok { border-color:var(--ok); color:var(--ok); }
+  .msg.warn { border-color:var(--warn); color:var(--warn); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { padding:4px 6px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+  td.num, th.num { text-align:right; white-space:nowrap; }
+  code, .uid { font-family:Consolas,monospace; background:rgba(128,128,128,.15); padding:1px 5px; border-radius:3px; word-break:break-all; }
+  #drop { border:2px dashed var(--line); border-radius:8px; padding:18px; text-align:center; color:var(--sub); }
+  #drop.on { border-color:var(--accent); color:var(--accent); }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; }
+  .st-new { color:var(--ok); } .st-over { color:var(--warn); } .st-bad { color:var(--err); }
+</style>
+</head>
+<body>
+<header>
+  <h1>管理用ページ</h1>
+  <a href="./">← 保管庫へ戻る</a>
+  <span style="flex:1"></span>
+  <span id="who" class="muted"></span>
+  <button id="btn-login" class="primary" hidden>Googleでログイン</button>
+  <button id="btn-logout" hidden>ログアウト</button>
+</header>
+<main>
+  <div id="msg"></div>
+  <section id="sec-guest">
+    <h2>ログインしてください</h2>
+    <p>このページは、管理者として登録された人だけが使えます。右上の「Googleでログイン」を押してください。</p>
+  </section>
+
+  <section id="sec-noadmin" hidden>
+    <h2>まだ管理者に登録されていません</h2>
+    <p>ログインはできていますが、このアカウントは管理者ではありません。下のIDを、すでに管理者の人に送って、「管理者の追加」をしてもらってください。</p>
+    <p>あなたのID: <span class="uid" id="my-uid"></span> <button id="btn-copy-uid">コピー</button></p>
+    <p class="muted">最初の管理者だけは、Firebaseのコンソールから登録します(引き継ぎ用の説明書に手順があります)。<br>
+    Realtime Database →「データ」→ ルートの「＋」で <code>admins</code> を作り、その下に上のIDを名前にした項目を作って、中に <code>name</code> =「自分の名前」を入れます。</p>
+  </section>
+
+  <div id="admin-ui" hidden>
+    <section>
+      <h2>1. スレを追加する</h2>
+      <p class="muted">魚拓のスクリプトで保存したJSONファイル(<code>isou_…json</code> や <code>extra_…json</code>)を、ここに入れます。複数まとめて入れられます。下の「バックアップ」で保存したファイルを入れると、まとめて復元もできます。</p>
+      <div id="drop">ここにファイルをドラッグ&ドロップ、または <button id="btn-pick">ファイルを選ぶ</button><input id="file" type="file" accept=".json,application/json" multiple hidden></div>
+      <div id="add-area" hidden>
+        <div class="row"><b id="add-summary"></b></div>
+        <div style="overflow-x:auto"><table id="add-table"></table></div>
+        <div class="row">
+          <button id="btn-upload" class="primary">チェックしたスレを追加する</button>
+          <button id="btn-clear">やめる</button>
+        </div>
+        <div id="up-progress" class="muted"></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>2. 追加済みのスレ(Firebase上)</h2>
+      <p class="muted">管理用ページで追加したスレの一覧です。GitHubに置いてある元の魚拓は、ここには出ません(消せません)。同じスレIDがGitHubにもある場合は、こちらが優先して表示されます。</p>
+      <div class="row"><button id="btn-reload">一覧を更新</button><input id="filter" type="text" placeholder="絞り込み(タイトル・番号)" style="min-width:220px"> <button id="btn-delete" class="danger">チェックしたスレを削除する</button></div>
+      <div style="overflow-x:auto"><table id="list-table"></table></div>
+    </section>
+
+    <section>
+      <h2>3. 管理者</h2>
+      <p class="muted">ここに載っている人が、スレの追加・削除をできます。追加したい人には、まずこのページにログインしてもらい、表示された「あなたのID」を教えてもらってください。</p>
+      <table id="admin-table"></table>
+      <div class="row"><input id="new-uid" type="text" placeholder="追加する人のID" style="min-width:300px"> <input id="new-name" type="text" placeholder="呼び名"> <button id="btn-add-admin">管理者に追加</button></div>
+    </section>
+
+    <section>
+      <h2>4. バックアップ</h2>
+      <p class="muted">Firebaseにあるスレを、すべて1つのファイルに保存します。Firebaseが使えなくなったときや、引っ越しのときの保険です。ときどき保存して、大切に保管してください。</p>
+      <div class="row"><button id="btn-backup">バックアップを保存する</button></div>
+    </section>
+  </div>
+</main>
+
+<script src="firebase-config.js"></script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+import { getDatabase, ref, get, update } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js";
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const MAIN_CAT = '本編';
+
+const app = initializeApp(window.FIREBASE_CONFIG);
+const auth = getAuth(app);
+const db = getDatabase(app);
+
+let user = null, isAdmin = false;
+let fbIndex = {};                 // Firebase上のスレ一覧
+let staticIds = new Set();        // GitHub上の魚拓にあるスレID
+let pending = [];                 // 追加待ちのファイル
+
+/* ---------- メッセージ ---------- */
+function say(text, kind = 'ok') {
+  $('#msg').innerHTML = text ? `<div class="msg ${kind}">${esc(text)}</div>` : '';
+  if (text) window.scrollTo(0, 0);
+}
+function errText(e) {
+  const m = String((e && e.message) || e);
+  if (/permission_denied|PERMISSION_DENIED/i.test(m)) return '権限がありません。このアカウントが管理者に登録されているか、確認してください。\n(' + m + ')';
+  if (/popup/i.test(m)) return 'ログインの画面が開けませんでした。ポップアップのブロックを許可して、もう一度試してください。\n(' + m + ')';
+  if (/unauthorized-domain/i.test(m)) return 'このサイトのドメインが、Firebaseの「承認済みドメイン」に入っていません。Authentication → 設定 → 承認済みドメイン に kaiyou0117-dotcom.github.io を追加してください。';
+  return m;
+}
+
+/* ---------- ログイン ---------- */
+$('#btn-login').onclick = async () => {
+  try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch (e) { say(errText(e), 'err'); }
+};
+$('#btn-logout').onclick = () => signOut(auth);
+$('#btn-copy-uid').onclick = async () => {
+  try { await navigator.clipboard.writeText(user.uid); say('IDをコピーしました。'); } catch (e) { say('コピーできませんでした。IDを選んで、手でコピーしてください。', 'warn'); }
+};
+
+onAuthStateChanged(auth, async (u) => {
+  user = u; isAdmin = false;
+  $('#btn-login').hidden = !!u; $('#btn-logout').hidden = !u;
+  $('#who').textContent = u ? (u.displayName || '') + ' ' + (u.email || '') : '';
+  $('#sec-guest').hidden = !!u; $('#sec-noadmin').hidden = true; $('#admin-ui').hidden = true;
+  if (!u) return;
+  try {
+    const snap = await get(ref(db, 'admins/' + u.uid));
+    isAdmin = snap.exists();
+  } catch (e) { say(errText(e), 'err'); }
+  if (!isAdmin) { $('#my-uid').textContent = u.uid; $('#sec-noadmin').hidden = false; return; }
+  $('#admin-ui').hidden = false;
+  say('');
+  loadStaticIds();
+  await refreshAll();
+});
+
+async function loadStaticIds() {
+  try {
+    const r = await fetch('data/manifest.json'); const m = await r.json();
+    staticIds = new Set(m.threads.map((t) => String(t.id)));
+  } catch (e) { staticIds = new Set(); }
+}
+async function refreshAll() { await Promise.all([loadList(), loadAdmins()]); }
+
+/* ---------- スレの一覧データ(サイトの manifest と同じ形)を作る ---------- */
+function ts(s) {
+  const m = /(\d\d)\/(\d\d)\/(\d\d).*?(\d\d):(\d\d):(\d\d)/.exec(s || '');
+  if (!m) return 0;
+  return Date.parse(`20${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}+09:00`);
+}
+function buildEntry(d, fileName, jsonLen) {
+  const posts = d.posts || [];
+  const isExtra = /^extra_/.test(fileName || '') || !!d.category;
+  const number = typeof d.number === 'number' ? d.number : null;
+  const rawCat = isExtra ? String(d.category || '特殊') : MAIN_CAT;
+  const sp = rawCat.split(/[：:]/);
+  const cat = sp[0].trim() || '特殊';
+  const sub = sp.length > 1 ? sp.slice(1).join('：').trim() : '';
+  const title = String(d.title || '');
+  const e = {
+    id: String(d.threadId),
+    number,
+    cat,
+    sub,
+    title: sub || number === null || /\d+\s*$/.test(title) ? title : `${title.trim()} ${number}`,
+    count: posts.length,
+    expectedCount: d.expectedCount ?? null,
+    deleted: posts.filter((p) => p.deleted).length,
+    images: posts.reduce((a, p) => a + (p.images ? p.images.length : 0), 0),
+    likes: posts.reduce((a, p) => a + (p.likes || 0), 0),
+    first: posts[0] ? posts[0].posted : '',
+    last: posts.length ? posts[posts.length - 1].posted : '',
+    firstTs: posts[0] ? ts(posts[0].posted) : 0,
+    lastTs: posts.length ? ts(posts[posts.length - 1].posted) : 0,
+    prevId: d.prevId || null,
+    savedAt: d.savedAt || '',
+    file: '',
+    bytes: jsonLen,
+  };
+  return e;
+}
+
+/* ---------- 追加 ---------- */
+const drop = $('#drop');
+$('#btn-pick').onclick = () => $('#file').click();
+$('#file').onchange = (e) => { readFiles([...e.target.files]); e.target.value = ''; };
+drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('on'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('on'));
+drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('on'); readFiles([...e.dataTransfer.files]); });
+
+async function readFiles(files) {
+  say('');
+  const items = [];
+  for (const f of files) {
+    let d;
+    try { d = JSON.parse(await f.text()); } catch (e) { items.push({ name: f.name, bad: 'JSONとして読めません' }); continue; }
+    const list = d && d.format === 'inou-archive-backup' && Array.isArray(d.threads) ? d.threads.map((t, i) => ({ name: f.name + '#' + (i + 1), d: t })) : [{ name: f.name, d }];
+    for (const it of list) items.push(prepare(it.name, it.d));
+  }
+  // 同じスレIDが複数あれば、レス数が多いほうだけを残す
+  const best = new Map();
+  for (const it of items) {
+    if (it.bad) continue;
+    const old = best.get(it.entry.id);
+    if (!old || it.entry.count > old.entry.count) { if (old) old.bad = '同じスレが別のファイルにもあります(そちらを使います)'; best.set(it.entry.id, it); }
+    else it.bad = '同じスレが別のファイルにもあります(そちらを使います)';
+  }
+  pending = items;
+  renderPending();
+}
+function prepare(name, d) {
+  if (!d || typeof d !== 'object' || !Array.isArray(d.posts) || !d.posts.length) return { name, bad: 'スレのデータではありません(posts がありません)' };
+  if (d.threadId === undefined || d.threadId === null || !/^\d+$/.test(String(d.threadId))) return { name, bad: 'スレID(threadId)がありません' };
+  if (!d.posts.every((p) => p && typeof p.no === 'number')) return { name, bad: 'レスの形が正しくありません' };
+  const json = JSON.stringify(d);
+  if (json.length > 5000000) return { name, bad: 'ファイルが大きすぎます(5MB以上)' };
+  const entry = buildEntry(d, name, json.length);
+  const inFb = fbIndex[entry.id];
+  const inStatic = staticIds.has(entry.id);
+  let st = 'new', note = '新規';
+  if (inFb) { st = 'over'; note = `Firebaseに既にあります(${inFb.count}レス → ${entry.count}レス。上書き)`; if (entry.count < inFb.count) note += ' ※レス数が減ります'; }
+  else if (inStatic) { st = 'over'; note = 'GitHubの魚拓に既にあります(追加すると、こちらが優先されます)'; }
+  return { name, d, json, entry, st, note, sel: true };
+}
+function renderPending() {
+  $('#add-area').hidden = !pending.length;
+  const ok = pending.filter((p) => !p.bad);
+  $('#add-summary').textContent = `${pending.length} 件を読み込みました(追加できるもの: ${ok.length} 件)`;
+  $('#add-table').innerHTML = '<tr><th></th><th>ファイル</th><th>種類</th><th class="num">番号</th><th>タイトル</th><th class="num">レス</th><th>状態</th></tr>' +
+    pending.map((p, i) => p.bad
+      ? `<tr><td></td><td>${esc(p.name)}</td><td colspan="4"></td><td class="st-bad">${esc(p.bad)}</td></tr>`
+      : `<tr><td><input type="checkbox" data-i="${i}" ${p.sel ? 'checked' : ''}></td><td>${esc(p.name)}</td><td>${esc(p.entry.cat === MAIN_CAT ? '表スレ' : p.entry.cat)}${p.entry.sub ? '：' + esc(p.entry.sub) : ''}</td><td class="num">${p.entry.number ?? '—'}</td><td>${esc(p.entry.title)}</td><td class="num">${p.entry.count}</td><td class="st-${p.st}">${esc(p.note)}</td></tr>`
+    ).join('');
+}
+$('#add-table').addEventListener('change', (e) => { const i = e.target.getAttribute && e.target.getAttribute('data-i'); if (i !== null && i !== undefined) pending[+i].sel = e.target.checked; });
+$('#btn-clear').onclick = () => { pending = []; renderPending(); $('#up-progress').textContent = ''; };
+$('#btn-upload').onclick = async () => {
+  const todo = pending.filter((p) => !p.bad && p.sel);
+  if (!todo.length) { say('追加するスレがチェックされていません。', 'warn'); return; }
+  const over = todo.filter((p) => p.st === 'over').length;
+  if (!confirm(`${todo.length} 件のスレを追加します。${over ? `\nそのうち ${over} 件は、既にあるスレの上書きです。` : ''}\nよろしいですか?`)) return;
+  $('#btn-upload').disabled = true;
+  let done = 0; const failed = [];
+  for (const p of todo) {
+    $('#up-progress').textContent = `追加中… ${done + 1} / ${todo.length}  ${p.entry.title}`;
+    const now = Date.now();
+    const entry = { ...p.entry, rev: now, addedAt: fbIndex[p.entry.id]?.addedAt || now, updatedAt: now, addedBy: user.email || user.uid };
+    const clean = JSON.parse(JSON.stringify(entry));       // undefined を取り除く
+    try {
+      await update(ref(db), { ['threads/' + entry.id]: { json: p.json, savedAt: entry.savedAt || '', rev: now }, ['threadIndex/' + entry.id]: clean });
+      done++;
+    } catch (e) { failed.push(`${p.entry.title}: ${errText(e)}`); }
+  }
+  $('#btn-upload').disabled = false;
+  $('#up-progress').textContent = '';
+  if (failed.length) say(`${done} 件を追加しました。追加できなかったもの:\n` + failed.join('\n'), 'err');
+  else { say(`${done} 件のスレを追加しました。サイトを再読み込み(Ctrl+F5)すると、表示されます。`); pending = []; renderPending(); }
+  await loadList();
+};
+
+/* ---------- 一覧と削除 ---------- */
+async function loadList() {
+  try {
+    const snap = await get(ref(db, 'threadIndex'));
+    fbIndex = snap.exists() ? snap.val() : {};
+  } catch (e) { say(errText(e), 'err'); fbIndex = {}; }
+  renderList();
+}
+function renderList() {
+  const q = $('#filter').value.trim().toLowerCase();
+  const rows = Object.values(fbIndex).filter((t) => !q || (t.title + ' ' + (t.number ?? '') + ' ' + t.cat + ' ' + (t.sub || '')).toLowerCase().includes(q))
+    .sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
+  $('#list-table').innerHTML = `<tr><th></th><th>種類</th><th class="num">番号</th><th>タイトル</th><th class="num">レス</th><th>追加した日</th><th>追加した人</th></tr>` +
+    (rows.length ? rows.map((t) => `<tr><td><input type="checkbox" data-id="${esc(t.id)}"></td><td>${esc(t.cat === MAIN_CAT ? '表スレ' : t.cat)}${t.sub ? '：' + esc(t.sub) : ''}</td><td class="num">${t.number ?? '—'}</td><td><a href="./#/t/${esc(t.id)}" target="_blank">${esc(t.title)}</a></td><td class="num">${t.count}</td><td>${t.addedAt ? new Date(t.addedAt).toLocaleDateString('ja-JP') : ''}</td><td>${esc(t.addedBy || '')}</td></tr>`).join('')
+      : '<tr><td colspan="7" class="muted">追加済みのスレはありません。</td></tr>');
+}
+$('#btn-reload').onclick = loadList;
+$('#filter').oninput = renderList;
+$('#btn-delete').onclick = async () => {
+  const ids = [...document.querySelectorAll('#list-table input[type=checkbox]:checked')].map((c) => c.getAttribute('data-id'));
+  if (!ids.length) { say('削除するスレがチェックされていません。', 'warn'); return; }
+  const names = ids.map((id) => '・' + (fbIndex[id]?.title || id)).slice(0, 15).join('\n') + (ids.length > 15 ? `\n…ほか ${ids.length - 15} 件` : '');
+  if (!confirm(`次の ${ids.length} 件を削除します。元に戻せません(バックアップがなければ、データは消えます)。\n\n${names}\n\n本当に削除しますか?`)) return;
+  const upd = {};
+  ids.forEach((id) => { upd['threads/' + id] = null; upd['threadIndex/' + id] = null; });
+  try { await update(ref(db), upd); say(`${ids.length} 件を削除しました。`); } catch (e) { say(errText(e), 'err'); }
+  await loadList();
+};
+
+/* ---------- 管理者 ---------- */
+async function loadAdmins() {
+  let a = {};
+  try { const s = await get(ref(db, 'admins')); a = s.exists() ? s.val() : {}; } catch (e) { say(errText(e), 'err'); }
+  $('#admin-table').innerHTML = '<tr><th>呼び名</th><th>ID</th><th></th></tr>' + Object.entries(a).map(([uid, v]) =>
+    `<tr><td>${esc(v && v.name || '')}</td><td><span class="uid">${esc(uid)}</span>${uid === user.uid ? ' (あなた)' : ''}</td><td><button data-rm="${esc(uid)}">外す</button></td></tr>`).join('');
+  $('#admin-table').dataset.count = Object.keys(a).length;
+}
+$('#admin-table').addEventListener('click', async (e) => {
+  const uid = e.target.getAttribute && e.target.getAttribute('data-rm'); if (!uid) return;
+  if (+$('#admin-table').dataset.count <= 1) { say('管理者が1人だけのときは、外せません。', 'warn'); return; }
+  if (!confirm(uid === user.uid ? '自分自身を管理者から外します。外すと、このページを使えなくなります。よろしいですか?' : 'この人を管理者から外します。よろしいですか?')) return;
+  try { await update(ref(db), { ['admins/' + uid]: null }); say('管理者から外しました。'); } catch (er) { say(errText(er), 'err'); }
+  if (uid === user.uid) location.reload(); else loadAdmins();
+});
+$('#btn-add-admin').onclick = async () => {
+  const uid = $('#new-uid').value.trim(), name = $('#new-name').value.trim() || '(名前なし)';
+  if (!/^[A-Za-z0-9_-]{10,}$/.test(uid)) { say('IDの形が正しくありません。', 'warn'); return; }
+  try { await update(ref(db), { ['admins/' + uid]: { name, addedAt: Date.now() } }); say('管理者に追加しました。'); $('#new-uid').value = ''; $('#new-name').value = ''; } catch (e) { say(errText(e), 'err'); }
+  loadAdmins();
+};
+
+/* ---------- バックアップ ---------- */
+$('#btn-backup').onclick = async () => {
+  $('#btn-backup').disabled = true; say('バックアップを作っています…', 'warn');
+  try {
+    const snap = await get(ref(db, 'threads'));
+    const all = snap.exists() ? snap.val() : {};
+    const threads = [];
+    for (const [id, o] of Object.entries(all)) { try { threads.push(JSON.parse(o.json)); } catch (e) { throw new Error('壊れたデータがあります: ' + id); } }
+    const out = { format: 'inou-archive-backup', version: 1, savedAt: new Date().toISOString(), count: threads.length, threads };
+    const blob = new Blob([JSON.stringify(out)], { type: 'application/json' });
+    const d = new Date(), p = (n) => String(n).padStart(2, '0');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = `inou-backup_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    say(`${threads.length} スレを、バックアップとして保存しました。`);
+  } catch (e) { say(errText(e), 'err'); }
+  $('#btn-backup').disabled = false;
+};
+</script>
+</body>
+</html>
