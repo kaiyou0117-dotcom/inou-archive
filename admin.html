@@ -42,6 +42,15 @@
   .h-ent .tag { display:inline-block; padding:0 8px; border-radius:10px; font-size:12px; color:#fff; background:#2f6fcf; margin-right:6px; }
   .tag.delete { background:#c0392b !important; } .tag.undo { background:#b36b00 !important; } .tag.restore { background:#7a3fb5 !important; }
   .h-ent details { margin:4px 0 4px 8px; }
+  #reader { position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:50; display:flex; align-items:center; justify-content:center; padding:12px; }
+  #reader[hidden] { display:none; }
+  #reader .box { background:var(--panel); color:var(--text); border-radius:8px; width:min(900px,100%); max-height:92vh; display:flex; flex-direction:column; }
+  #reader .bar { padding:10px 14px; border-bottom:1px solid var(--line); display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  #reader .bar b { flex:1; min-width:200px; }
+  #reader .body { overflow:auto; padding:6px 14px 14px; }
+  #reader .post { border-bottom:1px solid var(--line); padding:6px 0; }
+  #reader .post .h { font-size:12px; color:var(--sub); }
+  #reader .post .t { white-space:pre-wrap; word-break:break-word; }
   .st-new { color:var(--ok); } .st-over { color:var(--warn); } .st-bad { color:var(--err); }
 </style>
 </head>
@@ -56,7 +65,7 @@
   <div id="admin-ui">
     <section>
       <h2>1. スレを追加する</h2>
-      <p class="muted">魚拓のスクリプトで保存したJSONファイル(<code>isou_…json</code> や <code>extra_…json</code>)を、ここに入れます。複数まとめて入れられます。下の「バックアップ」で保存したファイルを入れると、まとめて復元もできます。</p>
+      <p class="muted">魚拓のスクリプトで保存したスレのデータをここに挿入します。複数まとめて入れられます。</p>
       <div id="drop">ここにファイルをドラッグ&ドロップ、または <button id="btn-pick">ファイルを選ぶ</button><input id="file" type="file" accept=".json,application/json" multiple hidden></div>
       <div id="add-area" hidden>
         <div class="row"><b id="add-summary"></b></div>
@@ -71,26 +80,27 @@
 
     <section>
       <h2>2. 追加済みのスレ</h2>
-      <p class="muted">このページで追加したスレの一覧です。GitHubに置いてある元の魚拓は、ここには出ません(消せません)。同じスレIDがGitHubにもある場合は、こちらが優先して表示されます。</p>
+      <p class="muted">このページで外部から追加したスレの一覧です。</p>
       <div class="row"><button id="btn-reload">一覧を更新</button><input id="filter" type="text" placeholder="絞り込み(タイトル・番号)" style="min-width:220px"> <button id="btn-delete" class="danger">チェックしたスレを削除する</button></div>
       <div style="overflow-x:auto"><table id="list-table"></table></div>
     </section>
 
     <section>
       <h2>3. バックアップ</h2>
-      <p class="muted">Firebaseにあるスレを、すべて1つのファイルに保存します。Firebaseが使えなくなったときや、引っ越しのときの保険です。ときどき保存して、大切に保管してください。</p>
+      <p class="muted">Firebaseにあるスレのデータを1つのファイルに保存します。Firebaseが使えなくなった時や引っ越しの時の保険。基本的に使わないのであんまり考慮しなくていいです。</p>
       <div class="row"><button id="btn-backup">バックアップを保存する</button></div>
     </section>
 
     <section>
       <h2>4. 変更の履歴</h2>
-      <p class="muted">追加・削除・上書きは、1回ごとにまとめて、日付別に記録されます。履歴から、その変更で入れたものを取り消したり、その時点の状態に戻したりできます。戻した操作も、履歴に残ります(戻したことを、さらに戻せます)。GitHubに置いてある元の魚拓は、履歴の対象外です。</p>
+      <p class="muted">追加・削除・上書きなどの履歴の一覧です。日付別に記録されます。履歴からデータを読み取ることも出来ます。</p>
       <div class="row"><button id="btn-hist">履歴を表示する</button></div>
       <div id="hist-list" hidden></div>
     </section>
   </div>
 </main>
 
+<div id="reader" hidden><div class="box"><div class="bar"><b id="rd-title"></b><button id="rd-save">この時点のデータを保存</button><button id="rd-close">とじる</button></div><div class="body" id="rd-body"></div></div></div>
 <script src="firebase-config.js"></script>
 <script type="module">
 const $ = (s) => document.querySelector(s);
@@ -360,13 +370,51 @@ function renderHistory() {
     for (const i of idxs) {
       const h = hist[i];
       html += `<div class="h-ent"><span class="tag ${esc(h.kind)}">${esc(KIND[h.kind] || h.kind)}</span><b>${fmtTime(h.at)}</b> ${esc(sumText(h.items))}${h.note ? ` <span class="muted">${esc(h.note)}</span>` : ''}
-      <details><summary class="muted">中身を見る(${h.items.length} 件)</summary><table>${h.items.map((it) => `<tr><td><input type="checkbox" data-hi="${i}" data-id="${esc(it.id)}" checked></td><td>${esc(ACT[it.act] || it.act)}</td><td>${esc(it.cat === '本編' ? '表スレ' : it.cat || '')}${it.sub ? '：' + esc(it.sub) : ''}</td><td class="num">${it.number ?? '—'}</td><td>${esc(it.title)}</td><td class="num">${it.count ?? ''}</td></tr>`).join('')}</table></details>
+      <details><summary class="muted">中身を見る(${h.items.length} 件)</summary><table>${h.items.map((it) => `<tr><td><input type="checkbox" data-hi="${i}" data-id="${esc(it.id)}" checked></td><td>${esc(ACT[it.act] || it.act)}</td><td>${esc(it.cat === '本編' ? '表スレ' : it.cat || '')}${it.sub ? '：' + esc(it.sub) : ''}</td><td class="num">${it.number ?? '—'}</td><td>${esc(it.title)}</td><td class="num">${it.count ?? ''}</td><td>${it.v ? `<button data-read="${esc(it.id)}" data-v="${esc(it.v)}">読む</button>` : ''}</td></tr>`).join('')}</table></details>
+      <details data-snap="${i}"><summary class="muted">この時点の、すべてのスレのデータを見る</summary><div class="snap"></div></details>
       <div class="row"><button data-undo="${i}">チェックしたものを、この変更の前の状態に戻す(取り消し)</button><button data-restore="${i}">サイト全体を、この変更の直後の状態に戻す</button></div></div>`;
     }
     html += '</details>';
   }
   box.innerHTML = html;
 }
+function titleAt(id, n) {
+  for (let i = n - 1; i >= 0; i--) { const it = hist[i].items.find((x) => String(x.id) === String(id)); if (it) return it; }
+  return { id, title: String(id) };
+}
+function snapHTML(n) {
+  const st = stateAfter(n); const rows = [];
+  for (const [id, v] of st) if (v !== null) rows.push({ id, v, m: titleAt(id, n) });
+  rows.sort((a, b) => (+a.m.number || 0) - (+b.m.number || 0));
+  if (!rows.length) return '<p class="muted">この時点では、追加されたスレはありません。</p>';
+  return '<table><tr><th>種類</th><th class="num">番号</th><th>タイトル</th><th class="num">レス</th><th></th></tr>' + rows.map((r) => `<tr><td>${esc(r.m.cat === '本編' ? '表スレ' : r.m.cat || '')}${r.m.sub ? '：' + esc(r.m.sub) : ''}</td><td class="num">${r.m.number ?? '—'}</td><td>${esc(r.m.title)}</td><td class="num">${r.m.count ?? ''}</td><td><button data-read="${esc(r.id)}" data-v="${esc(r.v)}">読む</button></td></tr>`).join('') + '</table>';
+}
+document.addEventListener('toggle', (e) => {
+  const d = e.target; if (!d.getAttribute || d.getAttribute('data-snap') === null || !d.open) return;
+  const box = d.querySelector('.snap'); if (!box.innerHTML) box.innerHTML = snapHTML(+d.getAttribute('data-snap') + 1);
+}, true);
+let readerVer = null;
+async function openReader(id, v) {
+  say('');
+  try {
+    const ver = await fbGet(`versions/${id}/${v}`);
+    if (!ver || !ver.json) throw new Error('この時点のデータが見つかりません');
+    const d = JSON.parse(ver.json); readerVer = { id, v, json: ver.json, d };
+    $('#rd-title').textContent = `${d.title || id}(${(d.posts || []).length}レス・保存: ${d.savedAt || ''}・記録: ${new Date(+v).toLocaleString('ja-JP')})`;
+    $('#rd-body').innerHTML = (d.posts || []).map((p) => `<div class="post"><div class="h">${esc(p.no)} ${esc(p.name || '')} ${esc(p.posted || '')}${p.deleted ? ' (削除済み)' : ''}</div><div class="t">${esc(p.text || '')}</div></div>`).join('');
+    $('#rd-body').scrollTop = 0; $('#reader').hidden = false;
+  } catch (e) { say(errText(e), 'err'); }
+}
+$('#rd-close').onclick = () => { $('#reader').hidden = true; };
+$('#reader').addEventListener('click', (e) => { if (e.target.id === 'reader') $('#reader').hidden = true; });
+$('#rd-save').onclick = () => {
+  if (!readerVer) return;
+  const d = new Date(+readerVer.v), p = (n) => String(n).padStart(2, '0');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([readerVer.json], { type: 'application/json' }));
+  a.download = `thread_${readerVer.id}_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+};
 $('#btn-hist').onclick = async () => {
   if (histShown) { histShown = false; $('#hist-list').hidden = true; $('#btn-hist').textContent = '履歴を表示する'; return; }
   histShown = true; $('#btn-hist').textContent = '履歴をとじる'; await loadHistory();
@@ -383,6 +431,8 @@ async function finish(kind, note, changes) {
   await loadList(); await loadHistory();
 }
 $('#hist-list').addEventListener('click', async (e) => {
+  const rd = e.target.getAttribute && e.target.getAttribute('data-read');
+  if (rd) { await openReader(rd, e.target.getAttribute('data-v')); return; }
   const u = e.target.getAttribute && e.target.getAttribute('data-undo');
   const r = e.target.getAttribute && e.target.getAttribute('data-restore');
   if (u !== null && u !== undefined) {
