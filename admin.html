@@ -301,6 +301,7 @@ $('#btn-delete').onclick = async () => {
 };
 
 /* ---------- 変更の履歴 ---------- */
+const ALLBTN = '<button data-all="1">全てをチェック</button>';
 const KIND = { add: '追加', delete: '削除', undo: '取り消し', restore: '上書き' };
 const ACT = { add: '新規', update: '上書き', delete: '削除', back: '戻した' };
 let hist = [];            // 古い順
@@ -369,8 +370,9 @@ function renderHistory() {
     first = false;
     for (const i of idxs) {
       const h = hist[i];
+      const before = stateAfter(i);
       html += `<div class="h-ent"><span class="tag ${esc(h.kind)}">${esc(KIND[h.kind] || h.kind)}</span><b>${fmtTime(h.at)}</b> ${esc(sumText(h.items))}${h.note ? ` <span class="muted">${esc(h.note)}</span>` : ''}
-      <details><summary class="muted">変更点を確認(${h.items.length} 件)</summary><table>${h.items.map((it) => `<tr><td>${it.v ? `<input type="checkbox" data-hi="${i}" data-id="${esc(it.id)}" data-v="${esc(it.v)}">` : ''}</td><td>${esc(ACT[it.act] || it.act)}</td><td>${esc(it.cat === '本編' ? '表スレ' : it.cat || '')}${it.sub ? '：' + esc(it.sub) : ''}</td><td class="num">${it.number ?? '—'}</td><td>${esc(it.title)}</td><td class="num">${it.count ?? ''}</td><td>${it.v ? `<button data-read="${esc(it.id)}" data-v="${esc(it.v)}">読む</button>` : ''}</td></tr>`).join('')}</table></details>
+      <details><summary class="muted">変更点を確認(${h.items.length} 件)</summary><div class="row">${ALLBTN}</div><table>${h.items.map((it) => { const vv = it.v || before.get(String(it.id)); return `<tr><td>${vv ? `<input type="checkbox" data-hi="${i}" data-id="${esc(it.id)}" data-v="${esc(vv)}">` : ''}</td><td>${esc(ACT[it.act] || it.act)}</td><td>${esc(it.cat === '本編' ? '表スレ' : it.cat || '')}${it.sub ? '：' + esc(it.sub) : ''}</td><td class="num">${it.number ?? '—'}</td><td>${esc(it.title)}</td><td class="num">${it.count ?? ''}</td><td>${vv ? `<button data-read="${esc(it.id)}" data-v="${esc(vv)}">読む</button>` : ''}</td></tr>`; }).join('')}</table></details>
       <details data-snap="${i}"><summary class="muted">この時点の、すべてのスレのデータを見る</summary><div class="snap"></div></details>
       <div class="row"><button data-save="${i}">チェックした部分の内容を保存</button><button data-restore="${i}">上書き</button></div></div>`;
     }
@@ -387,7 +389,7 @@ function snapHTML(n) {
   for (const [id, v] of st) if (v !== null) rows.push({ id, v, m: titleAt(id, n) });
   rows.sort((a, b) => (+a.m.number || 0) - (+b.m.number || 0));
   if (!rows.length) return '<p class="muted">この時点では、追加されたスレはありません。</p>';
-  return '<table><tr><th></th><th>種類</th><th class="num">番号</th><th>タイトル</th><th class="num">レス</th><th></th></tr>' + rows.map((r) => `<tr><td><input type="checkbox" data-hs="${n - 1}" data-id="${esc(r.id)}" data-v="${esc(r.v)}"></td><td>${esc(r.m.cat === '本編' ? '表スレ' : r.m.cat || '')}${r.m.sub ? '：' + esc(r.m.sub) : ''}</td><td class="num">${r.m.number ?? '—'}</td><td>${esc(r.m.title)}</td><td class="num">${r.m.count ?? ''}</td><td><button data-read="${esc(r.id)}" data-v="${esc(r.v)}">読む</button></td></tr>`).join('') + '</table>';
+  return '<div class="row">' + ALLBTN + '</div><table><tr><th></th><th>種類</th><th class="num">番号</th><th>タイトル</th><th class="num">レス</th><th></th></tr>' + rows.map((r) => `<tr><td><input type="checkbox" data-hs="${n - 1}" data-id="${esc(r.id)}" data-v="${esc(r.v)}"></td><td>${esc(r.m.cat === '本編' ? '表スレ' : r.m.cat || '')}${r.m.sub ? '：' + esc(r.m.sub) : ''}</td><td class="num">${r.m.number ?? '—'}</td><td>${esc(r.m.title)}</td><td class="num">${r.m.count ?? ''}</td><td><button data-read="${esc(r.id)}" data-v="${esc(r.v)}">読む</button></td></tr>`).join('') + '</table>';
 }
 document.addEventListener('toggle', (e) => {
   const d = e.target; if (!d.getAttribute || d.getAttribute('data-snap') === null || !d.open) return;
@@ -452,6 +454,12 @@ async function finish(kind, note, changes) {
   await loadList(); await loadHistory();
 }
 $('#hist-list').addEventListener('click', async (e) => {
+  if (e.target.getAttribute && e.target.getAttribute('data-all')) {
+    const b = e.target, on = b.getAttribute('data-all') === '1';
+    b.closest('details').querySelectorAll('input[type=checkbox]').forEach((c) => { c.checked = on; });
+    b.setAttribute('data-all', on ? '0' : '1'); b.textContent = on ? 'すべてのチェックを外す' : '全てをチェック';
+    return;
+  }
   const rd = e.target.getAttribute && e.target.getAttribute('data-read');
   if (rd) { await openReader(rd, e.target.getAttribute('data-v')); return; }
   const sv = e.target.getAttribute && e.target.getAttribute('data-save');
