@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>製作者ページ | 異能スレ アーカイブ</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<style>
+  :root { --bg:#f1f1f1; --panel:#fff; --text:#222; --sub:#666; --line:#d9d9d9; --accent:#7a3fb5; --warn:#b36b00; --err:#c0392b; --ok:#1e7e34; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#15171a; --panel:#1f2226; --text:#e6e6e6; --sub:#a0a0a0; --line:#3a3f45; --accent:#b98cf0; --warn:#e0a54a; --err:#ff7d6e; --ok:#5fcf80; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 "Hiragino Kaku Gothic ProN","Hiragino Sans",Meiryo,"Yu Gothic",sans-serif; }
+  header { background:var(--panel); border-bottom:1px solid var(--line); padding:10px 16px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; }
+  header a { color:var(--accent); }
+  main { max-width:900px; margin:0 auto; padding:14px 16px 60px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px 16px; margin:14px 0; }
+  h2 { font-size:16px; margin:0 0 8px; border-left:4px solid var(--accent); padding-left:8px; }
+  button { padding:6px 14px; border:1px solid var(--line); background:var(--panel); color:var(--text); border-radius:4px; cursor:pointer; font:inherit; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button.danger { background:var(--err); color:#fff; border-color:var(--err); }
+  button:disabled { opacity:.5; cursor:default; }
+  input[type=text], input[type=date], select { padding:5px 8px; border:1px solid var(--line); background:var(--panel); color:var(--text); border-radius:4px; font:inherit; }
+  .muted { color:var(--sub); font-size:13px; }
+  .msg { margin:8px 0; padding:8px 10px; border-radius:6px; border:1px solid var(--line); white-space:pre-wrap; word-break:break-all; }
+  .msg.err { border-color:var(--err); color:var(--err); } .msg.ok { border-color:var(--ok); color:var(--ok); } .msg.warn { border-color:var(--warn); color:var(--warn); }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; }
+  code, .uid { font-family:Consolas,monospace; background:rgba(128,128,128,.15); padding:1px 5px; border-radius:3px; word-break:break-all; }
+  .state { padding:8px 10px; border-radius:6px; border:1px solid var(--line); margin:8px 0; }
+  .state.on { border-color:var(--err); color:var(--err); }
+</style>
+</head>
+<body>
+<header>
+  <h1>製作者ページ</h1>
+  <a href="./">← 保管庫へ戻る</a> <a href="./admin.html">追加・削除ページ</a>
+  <span style="flex:1"></span>
+  <span id="who" class="muted"></span>
+  <button id="btn-login" class="primary" hidden>Googleでログイン</button>
+  <button id="btn-logout" hidden>ログアウト</button>
+</header>
+<main>
+  <div id="msg"></div>
+
+  <section id="sec-guest"><h2>ログインしてください</h2>
+    <p>このページは、製作者(持ち主)だけが使えます。右上の「Googleでログイン」を押してください。</p></section>
+
+  <section id="sec-notowner" hidden><h2>製作者として登録されていません</h2>
+    <p>ログインはできていますが、このアカウントは製作者ではありません。</p>
+    <p>最初の1回だけ、Firebaseのコンソールで登録します。<br>
+    Realtime Database →「データ」→ ルートの「＋」で、名前に <code>owner</code>、値に下のIDを入れて追加します(引用符は要りません)。そのあと、このページを再読み込みしてください。</p>
+    <p>あなたのID: <span class="uid" id="my-uid"></span> <button id="btn-copy-uid">コピー</button></p></section>
+
+  <div id="owner-ui" hidden>
+    <section>
+      <h2>1. 追加・削除ページの利用制限</h2>
+      <p class="muted">制限中は、追加・削除・上書きが、だれにもできなくなります(閲覧は、そのまま使えます)。時間が来ると、自動で解除されます。製作者(あなた)は、制限中でも書き込めます。</p>
+      <div id="lock-state" class="state"></div>
+      <div class="row">
+        <select id="lock-dur">
+          <option value="30">30分</option><option value="60">1時間</option><option value="360">6時間</option>
+          <option value="1440" selected>1日</option><option value="10080">7日</option><option value="43200">30日</option>
+        </select>
+        <input id="lock-msg" type="text" placeholder="みんなに見せるひとこと(省略できます)" style="min-width:260px">
+        <button id="btn-lock" class="danger">制限をかける</button>
+        <button id="btn-unlock">制限を解除する</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>2. 変更履歴の整理</h2>
+      <p class="muted">履歴を消すと、その時点には戻せなくなります。「この日までをまとめて消す」では、消した分が1行の「整理済み」にまとめられ、その時点のスレの状態だけが残ります。</p>
+      <div id="hist-info" class="muted"></div>
+      <div class="row"><input id="cut-date" type="date"> <button id="btn-cut" class="danger">この日まで(その日を含む)の履歴をまとめて消す</button></div>
+      <div class="row"><button id="btn-clear" class="danger">履歴をすべて消す</button></div>
+    </section>
+
+    <section>
+      <h2>3. 使われていない古い版の削除</h2>
+      <p class="muted">履歴を整理したあとに押すと、どの履歴からも使われなくなった古い版を消して、Firebaseの容量を空けます。サイトに出ているスレは、消えません。</p>
+      <div class="row"><button id="btn-gc">調べる</button><span id="gc-info" class="muted"></span></div>
+      <div class="row"><button id="btn-gc-do" class="danger" hidden>消す</button></div>
+    </section>
+  </div>
+</main>
+
+<script src="firebase-config.js"></script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const FB = String((window.FIREBASE_CONFIG || {}).databaseURL || '').replace(/\/$/, '');
+const app = initializeApp(window.FIREBASE_CONFIG);
+const auth = getAuth(app);
+let user = null;
+
+function say(text, kind = 'ok') { $('#msg').innerHTML = text ? `<div class="msg ${kind}">${esc(text)}</div>` : ''; if (text) window.scrollTo(0, 0); }
+function errText(e) {
+  const m = String((e && e.message) || e);
+  if (/unauthorized-domain/i.test(m)) return 'このサイトのドメインが、Firebaseの「承認済みドメイン」に入っていません。Authentication → 設定 → 承認済みドメイン に kaiyou0117-dotcom.github.io を追加してください。';
+  if (/popup/i.test(m)) return 'ログインの画面が開けませんでした。ポップアップのブロックを許可して、もう一度試してください。\n(' + m + ')';
+  if (/operation-not-allowed/i.test(m)) return 'Googleでのログインが、Firebaseで有効になっていません。Authentication → Sign-in method で Google を有効にしてください。';
+  if (/401|403|permission/i.test(m)) return '権限がありません。製作者として登録されているか、Firebaseのルールが最新か、確認してください。\n(' + m + ')';
+  return m;
+}
+async function api(path, { method = 'GET', body, shallow } = {}) {
+  const t = await user.getIdToken();
+  const q = (shallow ? 'shallow=true&' : '') + 'auth=' + encodeURIComponent(t);
+  const r = await fetch(`${FB}/${path}.json?${q}`, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  if (!r.ok) { const tx = await r.text().catch(() => ''); throw new Error(`通信に失敗しました (${r.status}) ${tx.slice(0, 100)}`); }
+  return r.json();
+}
+
+/* ---------- ログイン ---------- */
+$('#btn-login').onclick = async () => { try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch (e) { say(errText(e), 'err'); } };
+$('#btn-logout').onclick = () => signOut(auth);
+$('#btn-copy-uid').onclick = async () => { try { await navigator.clipboard.writeText(user.uid); say('IDをコピーしました。'); } catch (e) { say('コピーできませんでした。IDを選んで、手でコピーしてください。', 'warn'); } };
+onAuthStateChanged(auth, async (u) => {
+  user = u;
+  $('#btn-login').hidden = !!u; $('#btn-logout').hidden = !u;
+  $('#who').textContent = u ? (u.displayName || '') + ' ' + (u.email || '') : '';
+  $('#sec-guest').hidden = !!u; $('#sec-notowner').hidden = true; $('#owner-ui').hidden = true;
+  if (!u) return;
+  let ok = false;
+  try { await api('ownerCheck'); ok = true; } catch (e) { ok = false; }
+  if (!ok) { $('#my-uid').textContent = u.uid; $('#sec-notowner').hidden = false; return; }
+  $('#owner-ui').hidden = false; say('');
+  await Promise.all([loadLock(), loadHist()]);
+});
+
+/* ---------- 1. 利用制限 ---------- */
+let lock = null;
+const fmt = (t) => new Date(t).toLocaleString('ja-JP');
+async function loadLock() {
+  try { lock = (await api('control')) || {}; } catch (e) { say(errText(e), 'err'); lock = {}; }
+  const on = lock.lockUntil && lock.lockUntil > Date.now();
+  const box = $('#lock-state'); box.className = 'state' + (on ? ' on' : '');
+  box.innerHTML = on ? `<b>制限中</b>(${esc(fmt(lock.lockUntil))} まで)${lock.lockMessage ? '<br>ひとこと: ' + esc(lock.lockMessage) : ''}` : '制限はかかっていません。';
+}
+$('#btn-lock').onclick = async () => {
+  const min = +$('#lock-dur').value;
+  if (!confirm(`追加・削除ページの利用を、${$('#lock-dur').selectedOptions[0].textContent}のあいだ制限します。よろしいですか?`)) return;
+  try {
+    await api('control', { method: 'PUT', body: { lockUntil: Date.now() + min * 60000, lockMessage: $('#lock-msg').value.trim().slice(0, 150), lockedAt: Date.now() } });
+    say('制限をかけました。');
+  } catch (e) { say(errText(e), 'err'); }
+  await loadLock();
+};
+$('#btn-unlock').onclick = async () => {
+  try { await api('control', { method: 'PUT', body: null }); say('制限を解除しました。'); } catch (e) { say(errText(e), 'err'); }
+  await loadLock();
+};
+
+/* ---------- 2. 履歴の整理 ---------- */
+let hist = [];
+async function loadHist() {
+  try {
+    const o = (await api('history')) || {};
+    hist = Object.entries(o).sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([key, r]) => ({ key, ...r, items: Object.values(r.items || {}) }));
+  } catch (e) { say(errText(e), 'err'); hist = []; }
+  $('#hist-info').textContent = hist.length ? `履歴は ${hist.length} 件あります(${fmt(hist[0].at)} 〜 ${fmt(hist[hist.length - 1].at)})。` : '履歴はありません。';
+}
+function stateMeta(n) {            // 先頭から n 件ぶんを当てはめた、サイトにあるスレ(id → 記録)
+  const m = new Map();
+  for (let i = 0; i < n; i++) for (const it of hist[i].items) { if (it.v) m.set(String(it.id), it); else m.delete(String(it.id)); }
+  return m;
+}
+$('#btn-cut').onclick = async () => {
+  const d = $('#cut-date').value;
+  if (!d) { say('日付を選んでください。', 'warn'); return; }
+  const limit = Date.parse(d + 'T23:59:59+09:00');
+  let n = 0; while (n < hist.length && hist[n].at <= limit) n++;
+  if (!n) { say('その日までの履歴は、ありません。', 'warn'); return; }
+  if (!confirm(`${d} までの履歴 ${n} 件を、1行の「整理済み」にまとめます。\nその時点より前には、戻せなくなります。よろしいですか?`)) return;
+  const items = [...stateMeta(n).values()].map((it) => ({ ...it, act: 'base' }));
+  const last = hist[n - 1];
+  const upd = {};
+  for (let i = 0; i < n - 1; i++) upd['history/' + hist[i].key] = null;
+  upd['history/' + last.key] = JSON.parse(JSON.stringify({ at: last.at, kind: 'baseline', note: `${n} 件の履歴をまとめました`, items }));
+  try { await api('', { method: 'PATCH', body: upd }); say(`${n} 件の履歴を、1行にまとめました。`); } catch (e) { say(errText(e), 'err'); }
+  await loadHist();
+};
+$('#btn-clear').onclick = async () => {
+  if (!hist.length) { say('履歴はありません。', 'warn'); return; }
+  const w = prompt(`履歴 ${hist.length} 件を、すべて消します。元に戻せません。\n続けるなら、「消す」と入力してください。`);
+  if (w !== '消す') { say('やめました。', 'warn'); return; }
+  try { await api('history', { method: 'PUT', body: null }); say('履歴をすべて消しました。'); } catch (e) { say(errText(e), 'err'); }
+  await loadHist();
+};
+
+/* ---------- 3. 使われていない古い版 ---------- */
+let unused = [];
+$('#btn-gc').onclick = async () => {
+  $('#btn-gc').disabled = true; $('#btn-gc-do').hidden = true; $('#gc-info').textContent = '調べています…';
+  try {
+    await loadHist();
+    const used = new Set();
+    hist.forEach((h) => h.items.forEach((it) => { if (it.v) used.add(it.id + '/' + it.v); }));
+    const ids = Object.keys((await api('versions', { shallow: true })) || {});
+    unused = []; let all = 0;
+    for (const id of ids) {
+      const revs = Object.keys((await api('versions/' + id, { shallow: true })) || {});
+      all += revs.length;
+      revs.forEach((r) => { if (!used.has(id + '/' + r)) unused.push(id + '/' + r); });
+    }
+    $('#gc-info').textContent = `古い版は ${all} 件、そのうち使われていないものは ${unused.length} 件です。`;
+    $('#btn-gc-do').hidden = !unused.length;
+  } catch (e) { say(errText(e), 'err'); $('#gc-info').textContent = ''; }
+  $('#btn-gc').disabled = false;
+};
+$('#btn-gc-do').onclick = async () => {
+  if (!unused.length || !confirm(`使われていない古い版 ${unused.length} 件を消します。よろしいですか?`)) return;
+  const upd = {}; unused.forEach((k) => { upd['versions/' + k] = null; });
+  try { await api('', { method: 'PATCH', body: upd }); say(`${unused.length} 件を消しました。`); } catch (e) { say(errText(e), 'err'); }
+  unused = []; $('#btn-gc-do').hidden = true; $('#gc-info').textContent = '';
+};
+</script>
+</body>
+</html>

@@ -2,17 +2,29 @@
   "rules": {
     ".read": false,
     ".write": false,
+    "owner": {
+      ".read": false,
+      ".write": false
+    },
+    "ownerCheck": {
+      ".read": "auth != null && auth.uid === root.child('owner').val()"
+    },
+    "control": {
+      ".read": true,
+      ".write": "auth != null && auth.uid === root.child('owner').val()",
+      ".validate": "newData.hasChildren(['lockUntil']) && newData.child('lockUntil').isNumber() && (!newData.child('lockMessage').exists() || (newData.child('lockMessage').isString() && newData.child('lockMessage').val().length < 200))"
+    },
     "threadIndex": {
       ".read": true,
       "$id": {
-        ".write": true,
+        ".write": "(auth != null && auth.uid === root.child('owner').val()) || (!root.child('control/lockUntil').exists() || now > root.child('control/lockUntil').val())",
         ".validate": "newData.hasChildren(['id', 'title', 'count', 'cat']) && newData.child('title').isString() && newData.child('title').val().length < 300 && newData.child('count').isNumber()"
       }
     },
     "threads": {
       "$id": {
         ".read": true,
-        ".write": true,
+        ".write": "(auth != null && auth.uid === root.child('owner').val()) || (!root.child('control/lockUntil').exists() || now > root.child('control/lockUntil').val())",
         ".validate": "newData.hasChildren(['json', 'rev']) && newData.child('json').isString() && newData.child('json').val().length < 5500000"
       }
     },
@@ -20,7 +32,7 @@
       "$id": {
         "$rev": {
           ".read": true,
-          ".write": "!data.exists()",
+          ".write": "((auth != null && auth.uid === root.child('owner').val()) || (!root.child('control/lockUntil').exists() || now > root.child('control/lockUntil').val())) && (!data.exists() || (auth != null && auth.uid === root.child('owner').val()))",
           ".validate": "newData.hasChildren(['json', 'entry', 'rev']) && newData.child('json').isString() && newData.child('json').val().length < 5500000"
         }
       }
@@ -28,7 +40,7 @@
     "history": {
       ".read": true,
       "$key": {
-        ".write": "!data.exists()",
+        ".write": "((auth != null && auth.uid === root.child('owner').val()) || (!root.child('control/lockUntil').exists() || now > root.child('control/lockUntil').val())) && (!data.exists() || (auth != null && auth.uid === root.child('owner').val()))",
         ".validate": "newData.hasChildren(['at', 'kind', 'items']) && newData.child('at').isNumber() && newData.child('kind').isString()"
       }
     }

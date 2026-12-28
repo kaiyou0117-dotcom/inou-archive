@@ -40,7 +40,7 @@
   details.day > summary { cursor:pointer; padding:4px 0; }
   .h-ent { border-top:1px solid var(--line); padding:8px 0; }
   .h-ent .tag { display:inline-block; padding:0 8px; border-radius:10px; font-size:12px; color:#fff; background:#2f6fcf; margin-right:6px; }
-  .tag.delete { background:#c0392b !important; } .tag.undo { background:#b36b00 !important; } .tag.restore { background:#7a3fb5 !important; }
+  .tag.delete { background:#c0392b !important; } .tag.undo { background:#b36b00 !important; } .tag.restore { background:#7a3fb5 !important; } .tag.baseline { background:#666 !important; }
   .h-ent details { margin:4px 0 4px 8px; }
   #reader { position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:50; display:flex; align-items:center; justify-content:center; padding:12px; }
   #reader[hidden] { display:none; }
@@ -61,6 +61,7 @@
   <span style="flex:1"></span>
 </header>
 <main>
+  <div id="lock-banner" class="msg warn" hidden></div>
   <div id="msg"></div>
   <div id="admin-ui">
     <section>
@@ -130,10 +131,21 @@ function say(text, kind = 'ok') {
 }
 function errText(e) {
   const m = String((e && e.message) || e);
-  if (/401|403|permission/i.test(m)) return 'Firebaseに書き込めませんでした。Firebaseのルールが貼られているか確認してください。\n(' + m + ')';
+  if (/401|403|permission/i.test(m)) return (locked() ? 'いま、利用が制限されています。' : 'Firebaseに書き込めませんでした。Firebaseのルールが貼られているか確認してください。') + '\n(' + m + ')';
   return m;
 }
 
+let ctl = {};
+const locked = () => !!(ctl && ctl.lockUntil && ctl.lockUntil > Date.now());
+async function loadControl() {
+  try { ctl = (await fbGet('control')) || {}; } catch (e) { ctl = {}; }
+  const b = $('#lock-banner');
+  b.hidden = !locked();
+  if (locked()) b.textContent = `いま、追加・削除・上書きが制限されています(${new Date(ctl.lockUntil).toLocaleString('ja-JP')} まで)。` + (ctl.lockMessage ? '\n' + ctl.lockMessage : '') + '\n閲覧・読む・保存は、使えます。';
+}
+function lockedStop() { if (!locked()) return false; say('いま、利用が制限されているため、この操作はできません。\n' + new Date(ctl.lockUntil).toLocaleString('ja-JP') + ' まで。' + (ctl.lockMessage ? '\n' + ctl.lockMessage : ''), 'warn'); return true; }
+
+loadControl();
 loadStaticIds();
 loadList();
 
@@ -237,6 +249,7 @@ function renderPending() {
 $('#add-table').addEventListener('change', (e) => { const i = e.target.getAttribute && e.target.getAttribute('data-i'); if (i !== null && i !== undefined) pending[+i].sel = e.target.checked; });
 $('#btn-clear').onclick = () => { pending = []; renderPending(); $('#up-progress').textContent = ''; };
 $('#btn-upload').onclick = async () => {
+  await loadControl(); if (lockedStop()) return;
   const todo = pending.filter((p) => !p.bad && p.sel);
   if (!todo.length) { say('追加するスレがチェックされていません。', 'warn'); return; }
   const over = todo.filter((p) => p.st === 'over').length;
@@ -285,6 +298,7 @@ function renderList() {
 $('#btn-reload').onclick = loadList;
 $('#filter').oninput = renderList;
 $('#btn-delete').onclick = async () => {
+  await loadControl(); if (lockedStop()) return;
   const ids = [...document.querySelectorAll('#list-table input[type=checkbox]:checked')].map((c) => c.getAttribute('data-id'));
   if (!ids.length) { say('削除するスレがチェックされていません。', 'warn'); return; }
   const names = ids.map((id) => '・' + (fbIndex[id]?.title || id)).slice(0, 15).join('\n') + (ids.length > 15 ? `\n…ほか ${ids.length - 15} 件` : '');
@@ -302,8 +316,8 @@ $('#btn-delete').onclick = async () => {
 
 /* ---------- 変更の履歴 ---------- */
 const ALLBTN = '<button data-all="1">全てをチェック</button>';
-const KIND = { add: '追加', delete: '削除', undo: '取り消し', restore: '上書き' };
-const ACT = { add: '新規', update: '上書き', delete: '削除', back: '戻した' };
+const KIND = { add: '追加', delete: '削除', undo: '取り消し', restore: '上書き', baseline: '整理済み' };
+const ACT = { add: '新規', update: '上書き', delete: '削除', back: '戻した', base: '現在の状態' };
 let hist = [];            // 古い順
 let histShown = false;
 const keyNow = () => String(Date.now()).padStart(13, '0') + '-' + Math.random().toString(36).slice(2, 5);
@@ -466,6 +480,7 @@ $('#hist-list').addEventListener('click', async (e) => {
   if (sv !== null && sv !== undefined) { await saveChecked(+sv); return; }
   const r = e.target.getAttribute && e.target.getAttribute('data-restore');
   if (r !== null && r !== undefined) {
+    await loadControl(); if (lockedStop()) return;
     const i = +r; const h = hist[i];
     const st = stateAfter(i + 1); const cur = stateAfter(hist.length); const target = new Map();
     for (const id of cur.keys()) target.set(id, st.has(id) ? st.get(id) : null);
