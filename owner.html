@@ -35,7 +35,7 @@
 </head>
 <body>
 <header>
-  <h1>製作者ページ</h1>
+  <h1>製作者ページ</h1><span class="muted">(版 2026-12-29 c)</span>
   <a href="./">← 保管庫へ戻る</a> <a href="./admin.html">追加・削除ページ</a>
   <span style="flex:1"></span>
   <span id="who" class="muted"></span>
@@ -108,10 +108,15 @@ function errText(e) {
   if (/401|403|permission/i.test(m)) return '権限がありません。製作者として登録されているか、Firebaseのルールが最新か、確認してください。\n(' + m + ')';
   return m;
 }
-async function api(path, { method = 'GET', body, shallow } = {}) {
-  const t = await user.getIdToken();
+async function api(path, opt = {}, retried = false) {
+  const { method = 'GET', body, shallow } = opt;
+  const t = await user.getIdToken(retried);
   const q = (shallow ? 'shallow=true&' : '') + 'auth=' + encodeURIComponent(t);
   const r = await fetch(`${FB}/${path}.json?${q}`, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  if (!r.ok && r.status === 401 && method === 'GET' && !retried) {      // 一度だけ、ログインの確認をやり直して再試行
+    await new Promise((res) => setTimeout(res, 700));
+    return api(path, opt, true);
+  }
   if (!r.ok) {
     const tx = await r.text().catch(() => '');
     let diag = '';
@@ -138,17 +143,20 @@ onAuthStateChanged(auth, async (u) => {
   try { await api('ownerCheck'); ok = true; } catch (e) { ok = false; }
   if (!ok) { $('#my-uid').textContent = u.uid; $('#sec-notowner').hidden = false; return; }
   $('#owner-ui').hidden = false; say('');
-  await Promise.all([loadLock(), loadHist()]);
+  const r1 = await Promise.all([loadLock(), loadHist()]);
+  if (r1.every(Boolean)) say('');
 });
 
 /* ---------- 1. 利用制限 ---------- */
 let lock = null;
 const fmt = (t) => new Date(t).toLocaleString('ja-JP');
 async function loadLock() {
-  try { lock = (await api('control')) || {}; } catch (e) { say(errText(e), 'err'); lock = {}; }
+  let ok = true;
+  try { lock = (await api('control')) || {}; } catch (e) { say(errText(e), 'err'); lock = {}; ok = false; }
   const on = lock.lockUntil && lock.lockUntil > Date.now();
   const box = $('#lock-state'); box.className = 'state' + (on ? ' on' : '');
   box.innerHTML = on ? `<b>制限中</b>(${esc(fmt(lock.lockUntil))} まで)${lock.lockMessage ? '<br>ひとこと: ' + esc(lock.lockMessage) : ''}` : '制限はかかっていません。';
+  return ok;
 }
 $('#btn-lock').onclick = async () => {
   const min = +$('#lock-dur').value;
@@ -167,11 +175,13 @@ $('#btn-unlock').onclick = async () => {
 /* ---------- 2. 履歴の整理 ---------- */
 let hist = [];
 async function loadHist() {
+  let ok = true;
   try {
     const o = (await api('history')) || {};
     hist = Object.entries(o).sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([key, r]) => ({ key, ...r, items: Object.values(r.items || {}) }));
-  } catch (e) { say(errText(e), 'err'); hist = []; }
+  } catch (e) { say(errText(e), 'err'); hist = []; ok = false; }
   $('#hist-info').textContent = hist.length ? `履歴は ${hist.length} 件あります(${fmt(hist[0].at)} 〜 ${fmt(hist[hist.length - 1].at)})。` : '履歴はありません。';
+  return ok;
 }
 function stateMeta(n) {            // 先頭から n 件ぶんを当てはめた、サイトにあるスレ(id → 記録)
   const m = new Map();
