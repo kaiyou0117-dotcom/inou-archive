@@ -30,12 +30,16 @@
   .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; }
   code, .uid { font-family:Consolas,monospace; background:rgba(128,128,128,.15); padding:1px 5px; border-radius:3px; word-break:break-all; }
   .state { padding:8px 10px; border-radius:6px; border:1px solid var(--line); margin:8px 0; }
+  #ask { position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:50; display:flex; align-items:center; justify-content:center; padding:12px; }
+  #ask[hidden] { display:none; }
+  #ask .box { background:var(--panel); color:var(--text); border-radius:8px; width:min(520px,100%); padding:16px; }
+  #ask-msg { white-space:pre-wrap; word-break:break-word; margin-bottom:10px; }
   .state.on { border-color:var(--err); color:var(--err); }
 </style>
 </head>
 <body>
 <header>
-  <h1>製作者ページ</h1><span class="muted">(版 2026-12-29 c)</span>
+  <h1>製作者ページ</h1><span class="muted">(版 2026-12-29 d)</span>
   <a href="./">← 保管庫へ戻る</a> <a href="./admin.html">追加・削除ページ</a>
   <span style="flex:1"></span>
   <span id="who" class="muted"></span>
@@ -87,6 +91,7 @@
   </div>
 </main>
 
+<div id="ask" hidden><div class="box"><div id="ask-msg"></div><div id="ask-typed" hidden><div class="muted" id="ask-hint"></div><input id="ask-in" type="text" style="width:100%"></div><div class="row"><button id="ask-ok" class="danger">実行する</button><button id="ask-no">やめる</button></div></div></div>
 <script src="firebase-config.js"></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
@@ -99,6 +104,17 @@ const app = initializeApp(window.FIREBASE_CONFIG);
 const auth = getAuth(app);
 let user = null;
 
+function ask(msg, typed) {            // ページの中に出す確認(ブラウザの小窓は、止められることがあるため使わない)
+  return new Promise((resolve) => {
+    $('#ask-msg').textContent = msg;
+    $('#ask-typed').hidden = !typed; $('#ask-in').value = '';
+    if (typed) $('#ask-hint').textContent = `続けるなら、「${typed}」と入力してください。`;
+    $('#ask').hidden = false;
+    const done = (v) => { $('#ask').hidden = true; $('#ask-ok').onclick = $('#ask-no').onclick = null; resolve(v); };
+    $('#ask-ok').onclick = () => { if (typed && $('#ask-in').value.trim() !== typed) { $('#ask-hint').textContent = `「${typed}」と入力してから、押してください。`; return; } done(true); };
+    $('#ask-no').onclick = () => done(false);
+  });
+}
 function say(text, kind = 'ok') { $('#msg').innerHTML = text ? `<div class="msg ${kind}">${esc(text)}</div>` : ''; if (text) window.scrollTo(0, 0); }
 function errText(e) {
   const m = String((e && e.message) || e);
@@ -160,7 +176,7 @@ async function loadLock() {
 }
 $('#btn-lock').onclick = async () => {
   const min = +$('#lock-dur').value;
-  if (!confirm(`追加・削除ページの利用を、${$('#lock-dur').selectedOptions[0].textContent}のあいだ制限します。よろしいですか?`)) return;
+  if (!(await ask(`追加・削除ページの利用を、${$('#lock-dur').selectedOptions[0].textContent}のあいだ制限します。よろしいですか?`))) return;
   try {
     await api('control', { method: 'PUT', body: { lockUntil: Date.now() + min * 60000, lockMessage: $('#lock-msg').value.trim().slice(0, 150), lockedAt: Date.now() } });
     say('制限をかけました。');
@@ -194,20 +210,21 @@ $('#btn-cut').onclick = async () => {
   const limit = Date.parse(d + 'T23:59:59+09:00');
   let n = 0; while (n < hist.length && hist[n].at <= limit) n++;
   if (!n) { say('その日までの履歴は、ありません。', 'warn'); return; }
-  if (!confirm(`${d} までの履歴 ${n} 件を、1行の「整理済み」にまとめます。\nその時点より前には、戻せなくなります。よろしいですか?`)) return;
+  if (!(await ask(`${d} までの履歴 ${n} 件を、1行の「整理済み」にまとめます。\nその時点より前には、戻せなくなります。よろしいですか?`))) { say('やめました。', 'warn'); return; }
   const items = [...stateMeta(n).values()].map((it) => ({ ...it, act: 'base' }));
   const last = hist[n - 1];
   const upd = {};
   for (let i = 0; i < n - 1; i++) upd['history/' + hist[i].key] = null;
-  upd['history/' + last.key] = JSON.parse(JSON.stringify({ at: last.at, kind: 'baseline', note: `${n} 件の履歴をまとめました`, items }));
+  if (!items.length) upd['history/' + last.key] = null;      // サイトに残るスレがなければ、まとめの行は作らない
+  else upd['history/' + last.key] = JSON.parse(JSON.stringify({ at: last.at, kind: 'baseline', note: `${n} 件の履歴をまとめました`, items }));
   try { await api('', { method: 'PATCH', body: upd }); say(`${n} 件の履歴を、1行にまとめました。`); } catch (e) { say(errText(e), 'err'); }
   await loadHist();
 };
 $('#btn-clear').onclick = async () => {
   if (!hist.length) { say('履歴はありません。', 'warn'); return; }
-  const w = prompt(`履歴 ${hist.length} 件を、すべて消します。元に戻せません。\n続けるなら、「消す」と入力してください。`);
-  if (w !== '消す') { say('やめました。', 'warn'); return; }
-  try { await api('history', { method: 'PUT', body: null }); say('履歴をすべて消しました。'); } catch (e) { say(errText(e), 'err'); }
+  if (!(await ask(`履歴 ${hist.length} 件を、すべて消します。元に戻せません。`, '消す'))) { say('やめました。', 'warn'); return; }
+  const upd = {}; hist.forEach((h) => { upd['history/' + h.key] = null; });
+  try { await api('', { method: 'PATCH', body: upd }); say('履歴をすべて消しました。'); } catch (e) { say(errText(e), 'err'); }
   await loadHist();
 };
 
@@ -232,7 +249,7 @@ $('#btn-gc').onclick = async () => {
   $('#btn-gc').disabled = false;
 };
 $('#btn-gc-do').onclick = async () => {
-  if (!unused.length || !confirm(`使われていない古い版 ${unused.length} 件を消します。よろしいですか?`)) return;
+  if (!unused.length || !(await ask(`使われていない古い版 ${unused.length} 件を消します。よろしいですか?`))) return;
   const upd = {}; unused.forEach((k) => { upd['versions/' + k] = null; });
   try { await api('', { method: 'PATCH', body: upd }); say(`${unused.length} 件を消しました。`); } catch (e) { say(errText(e), 'err'); }
   unused = []; $('#btn-gc-do').hidden = true; $('#gc-info').textContent = '';
