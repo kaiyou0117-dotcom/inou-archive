@@ -112,7 +112,15 @@ async function api(path, { method = 'GET', body, shallow } = {}) {
   const t = await user.getIdToken();
   const q = (shallow ? 'shallow=true&' : '') + 'auth=' + encodeURIComponent(t);
   const r = await fetch(`${FB}/${path}.json?${q}`, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
-  if (!r.ok) { const tx = await r.text().catch(() => ''); throw new Error(`通信に失敗しました (${r.status}) 場所: ${path || '全体'} ${tx.replace(/\s+/g, ' ').slice(0, 80)}`); }
+  if (!r.ok) {
+    const tx = await r.text().catch(() => '');
+    let diag = '';
+    if (r.status === 401 && method === 'GET') {
+      const probe = async (p) => { try { const x = await fetch(`${FB}/${p}.json`); return x.ok ? '読めた' : '読めない(' + x.status + ')'; } catch (e) { return '通信できない'; } };
+      diag = `\n【診断】ログインなしで読むと → ${path}: ${await probe(path)} / threadIndex: ${await probe('threadIndex')} / control: ${await probe('control')} / history: ${await probe('history')}\n接続先: ${FB}`;
+    }
+    throw new Error(`通信に失敗しました (${r.status}) 場所: ${path || '全体'} ${tx.replace(/\s+/g, ' ').slice(0, 80)}${diag}`);
+  }
   return r.json();
 }
 
