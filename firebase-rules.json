@@ -29,6 +29,7 @@
       }
     },
     "versions": {
+      ".read": "auth != null && auth.uid === root.child('owner').val()",
       "$id": {
         "$rev": {
           ".read": true,

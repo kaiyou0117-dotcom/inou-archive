@@ -112,7 +112,7 @@ async function api(path, { method = 'GET', body, shallow } = {}) {
   const t = await user.getIdToken();
   const q = (shallow ? 'shallow=true&' : '') + 'auth=' + encodeURIComponent(t);
   const r = await fetch(`${FB}/${path}.json?${q}`, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
-  if (!r.ok) { const tx = await r.text().catch(() => ''); throw new Error(`通信に失敗しました (${r.status}) ${tx.slice(0, 100)}`); }
+  if (!r.ok) { const tx = await r.text().catch(() => ''); throw new Error(`通信に失敗しました (${r.status}) 場所: ${path || '全体'} ${tx.replace(/\s+/g, ' ').slice(0, 80)}`); }
   return r.json();
 }
 
