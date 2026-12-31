@@ -51,6 +51,7 @@
   #reader .post { border-bottom:1px solid var(--line); padding:6px 0; }
   #reader .post .h { font-size:12px; color:var(--sub); }
   #reader .post .t { white-space:pre-wrap; word-break:break-word; }
+  .st-same { color:var(--sub); }
   .st-new { color:var(--ok); } .st-over { color:var(--warn); } .st-bad { color:var(--err); }
 </style>
 </head>
@@ -111,6 +112,7 @@ const FB = String((window.FIREBASE_CONFIG || {}).databaseURL || '').replace(/\/$
 
 let fbIndex = {};                 // Firebase上のスレ一覧
 let staticIds = new Set();        // GitHub上の魚拓にあるスレID
+let staticFiles = new Map();      // スレID → GitHub上のファイル名
 let pending = [];                 // 追加待ちのファイル
 
 /* ---------- Firebase(ログイン不要。通信だけで読み書きする) ---------- */
@@ -153,7 +155,8 @@ async function loadStaticIds() {
   try {
     const r = await fetch('data/manifest.json'); const m = await r.json();
     staticIds = new Set(m.threads.map((t) => String(t.id)));
-  } catch (e) { staticIds = new Set(); }
+    staticFiles = new Map(m.threads.map((t) => [String(t.id), t.file]));
+  } catch (e) { staticIds = new Set(); staticFiles = new Map(); }
 }
 
 /* ---------- スレの一覧データ(サイトの manifest と同じ形)を作る ---------- */
@@ -221,6 +224,37 @@ async function readFiles(files) {
   }
   pending = items;
   renderPending();
+  await compareExisting(items);
+  renderPending();
+}
+/* ---------- 既にあるスレと、中身を比べる ---------- */
+function canon(v) {
+  if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}';
+  return JSON.stringify(v === undefined ? null : v);
+}
+const sigOfThread = (d) => canon([d.title || '', d.number ?? null, d.category || '', d.posts || []]);
+async function fetchExisting(id) {
+  if (fbIndex[id]) { const o = await fbGet('threads/' + id); return o && o.json ? JSON.parse(o.json) : null; }
+  const f = staticFiles.get(id);
+  if (f) { const r = await fetch('data/' + f); return r.ok ? r.json() : null; }
+  return null;
+}
+async function compareExisting(items) {
+  const targets = items.filter((it) => !it.bad && (it.st === 'over'));
+  if (!targets.length) return;
+  $('#add-summary').textContent = '既にあるスレの中身を、比べています…';
+  for (const it of targets) {
+    try {
+      const old = await fetchExisting(it.entry.id);
+      if (!old || !Array.isArray(old.posts)) { it.note += '(中身は比べられませんでした)'; continue; }
+      if (sigOfThread(old) === sigOfThread(it.d)) { it.st = 'same'; it.sel = false; it.note = '変更なし(中身が同じです。チェックを外しました)'; continue; }
+      const oc = old.posts.length, nc = it.d.posts.length;
+      const lp = (d) => (d.posts[d.posts.length - 1] || {}).posted || '';
+      const where = fbIndex[it.entry.id] ? 'Firebase' : 'GitHub';
+      it.note = `${where}にあるものと、中身が違います(${oc}レス → ${nc}レス / 最後のレス: ${lp(old) || '—'} → ${lp(it.d) || '—'}。上書き)` + (nc < oc ? ' ※レス数が減ります' : '');
+    } catch (e) { it.note += '(中身は比べられませんでした)'; }
+  }
 }
 function prepare(name, d) {
   if (!d || typeof d !== 'object' || !Array.isArray(d.posts) || !d.posts.length) return { name, bad: 'スレのデータではありません(posts がありません)' };
